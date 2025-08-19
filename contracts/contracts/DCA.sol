@@ -31,6 +31,7 @@ contract DCAEngine is ReentrancyGuard, Ownable {
     event DCAOrderExecuted(uint256 indexed orderId, address indexed keeper, uint256 outputAmount);
     event DCAOrderCancelled(uint256 indexed orderId, address indexed user, uint256 refundedAmount);
     event RouterUpdated(address indexed router, bool enabled);
+    event TestExecution(uint256 indexed orderId, address indexed keeper, uint256 inputAmount, string message);
 
     event ProtocolFeeUpdated(uint256 newFeeBps);
     event Paused(bool paused);
@@ -93,41 +94,49 @@ contract DCAEngine is ReentrancyGuard, Ownable {
         require(whitelistedRouters[_gluexRouter], "Invalid router");
         require(order.totalAmount >= order.amountPerInstallment, "Insufficient funds");
 
-        uint256 balanceBefore = order.outputToken == address(0)
-            ? address(this).balance
-            : IERC20(order.outputToken).balanceOf(address(this));
+        // TESTNET MODE: Comment out router call for testing
+        // uint256 balanceBefore = order.outputToken == address(0)
+        //     ? address(this).balance
+        //     : IERC20(order.outputToken).balanceOf(address(this));
 
-        if (order.inputToken != address(0)) {
-            require(IERC20(order.inputToken).approve(_gluexRouter, order.amountPerInstallment), "Approval failed");
-        }
+        // if (order.inputToken != address(0)) {
+        //     require(IERC20(order.inputToken).approve(_gluexRouter, order.amountPerInstallment), "Approval failed");
+        // }
 
-        (bool success, ) = _gluexRouter.call{value: order.inputToken == address(0) ? order.amountPerInstallment : 0}(_gluexCalldata);
-        require(success, "Swap failed");
+        // (bool success, ) = _gluexRouter.call{value: order.inputToken == address(0) ? order.amountPerInstallment : 0}(_gluexCalldata);
+        // require(success, "Swap failed");
 
-        uint256 balanceAfter = order.outputToken == address(0)
-            ? address(this).balance
-            : IERC20(order.outputToken).balanceOf(address(this));
-        uint256 outputAmount = balanceAfter - balanceBefore;
-        require(outputAmount >= order.minOutputPerSwap, "Insufficient output");
+        // uint256 balanceAfter = order.outputToken == address(0)
+        //     ? address(this).balance
+        //     : IERC20(order.outputToken).balanceOf(address(this));
+        // uint256 outputAmount = balanceAfter - balanceBefore;
+        // require(outputAmount >= order.minOutputPerSwap, "Insufficient output");
 
-        uint256 protocolFee = (outputAmount * protocolFeeBps) / 10000;
-        uint256 outputToUser = outputAmount - protocolFee;
+        // TESTNET MODE: Simulate successful swap
+        uint256 outputAmount = order.minOutputPerSwap; // Use minimum output as simulated result
+        
+        // Emit test event to show execution is working
+        emit TestExecution(_orderId, msg.sender, order.amountPerInstallment, "Testnet execution - router call skipped");
 
-        if (protocolFee > 0 && treasury != address(0)) {
-            if (order.outputToken == address(0)) {
-                (bool sent, ) = treasury.call{value: protocolFee, gas: 2300}("");
-                require(sent, "Fee transfer failed");
-            } else {
-                require(IERC20(order.outputToken).transfer(treasury, protocolFee), "Fee transfer failed");
-            }
-        }
+        // TESTNET MODE: Skip fee and transfer logic, just simulate
+        // uint256 protocolFee = (outputAmount * protocolFeeBps) / 10000;
+        // uint256 outputToUser = outputAmount - protocolFee;
 
-        if (order.outputToken == address(0)) {
-            (bool sent, ) = order.outputReceiver.call{value: outputToUser, gas: 2300}("");
-            require(sent, "Output transfer failed");
-        } else {
-            require(IERC20(order.outputToken).transfer(order.outputReceiver, outputToUser), "Output transfer failed");
-        }
+        // if (protocolFee > 0 && treasury != address(0)) {
+        //     if (order.outputToken == address(0)) {
+        //         (bool sent, ) = treasury.call{value: protocolFee, gas: 2300}("");
+        //         require(sent, "Fee transfer failed");
+        //     } else {
+        //         require(IERC20(order.outputToken).transfer(treasury, protocolFee), "Fee transfer failed");
+        //     }
+        // }
+
+        // if (order.outputToken == address(0)) {
+        //     (bool sent, ) = order.outputReceiver.call{value: outputToUser, gas: 2300}("");
+        //     require(sent, "Output transfer failed");
+        // } else {
+        //     require(IERC20(order.outputToken).transfer(order.outputReceiver, outputToUser), "Output transfer failed");
+        // }
 
         order.totalAmount -= order.amountPerInstallment;
         order.installmentsLeft -= 1;

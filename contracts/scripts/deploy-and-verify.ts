@@ -1,6 +1,5 @@
 import { network } from "hardhat";
 import { spawn } from "child_process";
-import { promisify } from "util";
 
 const { ethers } = await network.connect({
   network: "arbitrumSepolia",
@@ -34,7 +33,7 @@ async function verifyContract(address: string, constructorArgs: any[]) {
 async function main() {
     const [deployer] = await ethers.getSigners();
     console.log("🚀 Deploying contracts with account:", deployer.address);
-    console.log("💰 Account balance:", ethers.formatEther(await deployer.provider.getBalance(deployer.address)), "ETH");
+    console.log("💰 Account balance:", ethers.formatEther(await deployer.provider!.getBalance(deployer.address)), "ETH");
 
     // Deploy MockERC20 tokens
     console.log("\n📦 Deploying Mock Tokens...");
