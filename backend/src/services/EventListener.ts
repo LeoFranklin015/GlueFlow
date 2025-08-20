@@ -27,18 +27,23 @@ export interface ParsedDCAOrder {
     createdAt: Date;
 }
 
+// Callback function type for handling new DCA orders
+export type DCAOrderCallback = (parsedOrder: ParsedDCAOrder) => Promise<void>;
+
 export class EventListener {
     private client;
     private dcaContractAddress: Address;
     private isWatching: boolean = false;
     private unwatch?: () => void;
+    private dcaOrderCallback?: DCAOrderCallback;
 
-    constructor(rpcUrl: string, dcaContractAddress: string) {
+    constructor(rpcUrl: string, dcaContractAddress: string, dcaOrderCallback?: DCAOrderCallback) {
         this.client = createPublicClient({
             chain: arbitrumSepolia,
             transport: http(rpcUrl)
         });
         this.dcaContractAddress = dcaContractAddress as Address;
+        this.dcaOrderCallback = dcaOrderCallback;
     }
 
     /**
@@ -63,8 +68,8 @@ export class EventListener {
                 address: this.dcaContractAddress,
                 event: dcaOrderCreatedEvent,
                 onLogs: (logs) => {
-                    logs.forEach((log) => {
-                        this.handleDCACreated(log);
+                    logs.forEach(async (log) => {
+                        await this.handleDCACreated(log);
                     });
                 },
                 onError: (error) => {
@@ -94,9 +99,16 @@ export class EventListener {
     }
 
     /**
+     * Set the DCA order callback function
+     */
+    setDCAOrderCallback(callback: DCAOrderCallback): void {
+        this.dcaOrderCallback = callback;
+    }
+
+    /**
      * Handle DCAOrderCreated event
      */
-    private handleDCACreated(log: Log): void {
+    private async handleDCACreated(log: Log): Promise<void> {
         try {
             const eventData = this.parseEventData(log);
             console.log('📋 New DCA Order Created:', {
@@ -112,8 +124,13 @@ export class EventListener {
             const parsedOrder = this.extractDCAOrderParameters(eventData);
             console.log('📊 Parsed DCA Order:', parsedOrder);
 
-            // TODO: In future tasks, this will store the order in the database
-            // and schedule the first execution
+            // Call the callback function to handle the new DCA order
+            if (this.dcaOrderCallback) {
+                await this.dcaOrderCallback(parsedOrder);
+                console.log('✅ DCA order processed by callback');
+            } else {
+                console.log('⚠️  No DCA order callback set - order detected but not processed');
+            }
 
         } catch (error) {
             console.error('Error handling DCAOrderCreated event:', error);
