@@ -1,9 +1,12 @@
 import express from 'express';
+import cors from 'cors';
 import { Request, Response } from 'express';
 import { EventListener } from './services/EventListener';
 import { Scheduler, ScheduledDCAJob } from './services/Scheduler';
 import { DCAIntegrationService } from './services/DCAIntegrationService';
 import { ExecutionService } from './services/ExecutionService';
+import { DatabaseService } from './services/DatabaseService';
+import { DatabaseConnection } from './config/database';
 import { getBlockchainConfig } from './config/blockchain';
 
 const app = express();
@@ -14,8 +17,11 @@ let eventListener: EventListener | null = null;
 let scheduler: Scheduler | null = null;
 let dcaIntegrationService: DCAIntegrationService | null = null;
 let executionService: ExecutionService | null = null;
+let dbService: DatabaseService | null = null;
+let dbConnection: DatabaseConnection | null = null;
 
 // Middleware
+app.use(cors());
 app.use(express.json());
 
 // Health check endpoint
@@ -38,6 +44,11 @@ app.get('/health', (_req: Request, res: Response) => {
     ready: false
   };
 
+  const databaseStats = dbConnection?.getConnectionInfo() || {
+    isConnected: false,
+    readyState: 0
+  };
+
   res.status(200).json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -47,7 +58,8 @@ app.get('/health', (_req: Request, res: Response) => {
       initialized: dcaIntegrationService !== null,
       ...integrationStats
     },
-    execution: executionStats
+    execution: executionStats,
+    database: databaseStats
   });
 });
 
@@ -62,7 +74,13 @@ app.get('/', (_req: Request, res: Response) => {
       'stop-automation': '/automation/stop',
       'automation-stats': '/automation/stats',
       'automation-jobs': '/automation/jobs',
-      'cancel-order': '/automation/cancel/:orderId'
+      'cancel-order': '/automation/cancel/:orderId',
+      'dashboard-stats': '/api/dashboard/stats',
+      'recent-activity': '/api/dashboard/activity',
+      'user-orders': '/api/orders/:userAddress',
+      'order-executions': '/api/orders/:orderId/executions',
+      'order-installments': '/api/orders/:orderId/installments',
+      'user-executions': '/api/executions/:userAddress'
     }
   });
 });
@@ -215,6 +233,130 @@ app.delete('/automation/cancel/:orderId', (req: Request, res: Response): void =>
   }
 });
 
+// API endpoints for frontend
+app.get('/api/dashboard/stats', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const stats = await dbService.getDashboardStats();
+    res.json(stats);
+  } catch (error) {
+    console.error('Failed to get dashboard stats:', error);
+    res.status(500).json({
+      error: 'Failed to get dashboard stats',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+app.get('/api/dashboard/activity', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const limit = parseInt(req.query.limit as string) || 20;
+    const activity = await dbService.getRecentActivity(limit);
+    res.json(activity);
+  } catch (error) {
+    console.error('Failed to get recent activity:', error);
+    res.status(500).json({
+      error: 'Failed to get recent activity',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+app.get('/api/orders/:userAddress', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const { userAddress } = req.params;
+    const status = req.query.status as string;
+    
+    const orders = await dbService.getUserDCAOrders(userAddress, status);
+    res.json(orders);
+  } catch (error) {
+    console.error('Failed to get user orders:', error);
+    res.status(500).json({
+      error: 'Failed to get user orders',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+app.get('/api/orders/:orderId/executions', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const { orderId } = req.params;
+    const executions = await dbService.getOrderExecutions(orderId);
+    res.json(executions);
+  } catch (error) {
+    console.error('Failed to get order executions:', error);
+    res.status(500).json({
+      error: 'Failed to get order executions',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+app.get('/api/executions/:userAddress', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const { userAddress } = req.params;
+    const limit = parseInt(req.query.limit as string) || 50;
+    
+    const executions = await dbService.getUserExecutions(userAddress, limit);
+    res.json(executions);
+  } catch (error) {
+    console.error('Failed to get user executions:', error);
+    res.status(500).json({
+      error: 'Failed to get user executions',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+app.get('/api/orders/:orderId/installments', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!dbService) {
+      res.status(500).json({ error: 'Database service not initialized' });
+      return;
+    }
+
+    const { orderId } = req.params;
+    const installments = await dbService.getOrderInstallments(orderId);
+    
+    if (!installments) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    
+    res.json(installments);
+  } catch (error) {
+    console.error('Failed to get order installments:', error);
+    res.status(500).json({
+      error: 'Failed to get order installments',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
 // Execution callback function that delegates to ExecutionService
 async function executeDCAJob(job: ScheduledDCAJob): Promise<void> {
   if (!executionService) {
@@ -232,6 +374,14 @@ async function initializeServices() {
     console.log('🔧 Initializing services...');
     console.log('📡 RPC URL:', config.rpcUrl);
     console.log('📋 DCA Contract:', config.dcaContractAddress);
+    
+    // Initialize Database Connection
+    dbConnection = DatabaseConnection.getInstance();
+    await dbConnection.connect();
+    
+    // Initialize Database Service
+    dbService = DatabaseService.getInstance();
+    console.log('✅ Database services initialized');
     
     // Initialize ExecutionService
     executionService = new ExecutionService();
@@ -269,24 +419,30 @@ async function initializeServices() {
 }
 
 // Graceful shutdown
-process.on('SIGINT', () => {
+process.on('SIGINT', async () => {
   console.log('\n🛑 Shutting down gracefully...');
   if (dcaIntegrationService) {
     dcaIntegrationService.stopAutomation();
   }
   if (executionService) {
     executionService.cleanup();
+  }
+  if (dbConnection) {
+    await dbConnection.disconnect();
   }
   process.exit(0);
 });
 
-process.on('SIGTERM', () => {
+process.on('SIGTERM', async () => {
   console.log('\n🛑 Shutting down gracefully...');
   if (dcaIntegrationService) {
     dcaIntegrationService.stopAutomation();
   }
   if (executionService) {
     executionService.cleanup();
+  }
+  if (dbConnection) {
+    await dbConnection.disconnect();
   }
   process.exit(0);
 });

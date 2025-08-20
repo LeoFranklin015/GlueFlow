@@ -1,5 +1,6 @@
 import { EventListener, ParsedDCAOrder } from './EventListener';
 import { Scheduler } from './Scheduler';
+import { DatabaseService } from './DatabaseService';
 
 /**
  * Integration service that connects EventListener and Scheduler
@@ -8,10 +9,12 @@ import { Scheduler } from './Scheduler';
 export class DCAIntegrationService {
     private eventListener: EventListener;
     private scheduler: Scheduler;
+    private dbService: DatabaseService;
 
     constructor(eventListener: EventListener, scheduler: Scheduler) {
         this.eventListener = eventListener;
         this.scheduler = scheduler;
+        this.dbService = DatabaseService.getInstance();
 
         // Set up the callback to handle new DCA orders
         this.eventListener.setDCAOrderCallback(this.handleNewDCAOrder.bind(this));
@@ -24,15 +27,10 @@ export class DCAIntegrationService {
      */
     private async handleNewDCAOrder(parsedOrder: ParsedDCAOrder): Promise<void> {
         try {
-            console.log('🔄 Processing new DCA order for scheduling...');
-            console.log(`📋 Order ID: ${parsedOrder.orderId}`);
-            console.log(`👤 User: ${parsedOrder.userAddress}`);
-            console.log(`💰 Amount per installment: ${parsedOrder.amountPerInstallment}`);
-            console.log(`🔢 Total installments: ${parsedOrder.installmentsLeft}`);
-            console.log(`⏰ Interval: ${parsedOrder.intervalSeconds} seconds`);
+            console.log(`🔄 Processing DCA Order: ${parsedOrder.orderId}`);
 
-            // Calculate the first execution time
-            const firstExecutionTime = parsedOrder.nextExecutionTime;
+            // Save the DCA order to database
+            await this.dbService.saveDCAOrder(parsedOrder);
 
             // Schedule all installments for this DCA order
             const jobIds = this.scheduler.scheduleMultipleDCAInstallments(
@@ -43,20 +41,22 @@ export class DCAIntegrationService {
                 parsedOrder.amountPerInstallment,
                 parsedOrder.installmentsLeft,
                 parsedOrder.intervalSeconds,
-                firstExecutionTime
+                parsedOrder.nextExecutionTime
             );
 
-            console.log('✅ Successfully scheduled DCA order');
-            console.log(`📅 Scheduled ${jobIds.length} installments`);
-            console.log(`🆔 Job IDs: ${jobIds.join(', ')}`);
-            console.log(`⏰ First execution: ${firstExecutionTime.toISOString()}`);
+            // Get the scheduled jobs to create execution records
+            const scheduledJobs = jobIds.map(jobId => {
+                const jobs = this.scheduler.getActiveJobs();
+                return jobs.find(job => job.jobId === jobId);
+            }).filter(job => job !== undefined);
 
-            // Log scheduling summary
-            this.logSchedulingSummary(parsedOrder, jobIds, firstExecutionTime);
+            // Create execution records in database
+            await this.dbService.createExecutionRecords(parsedOrder.orderId, scheduledJobs);
+
+            console.log(`✅ Processed DCA Order: ${parsedOrder.orderId} (${jobIds.length} installments)`);
 
         } catch (error) {
-            console.error('❌ Failed to schedule DCA order:', error);
-            console.error('📋 Order details:', parsedOrder);
+            console.error(`❌ Failed to process DCA order ${parsedOrder.orderId}:`, error);
             throw error;
         }
     }
