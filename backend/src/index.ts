@@ -43,7 +43,7 @@ app.get("/health", (_req: Request, res: Response) => {
   const executionStats = executionService?.getStats() || {
     isInitialized: false,
     transactionQueueLength: 0,
-    isProcessingQueue: false
+    isProcessingQueue: false,
   };
 
   const databaseStats = dbConnection?.getConnectionInfo() || {
