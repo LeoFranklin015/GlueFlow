@@ -39,9 +39,11 @@ app.get("/health", (_req: Request, res: Response) => {
     },
   };
 
-  const executionStats = executionService?.getStatus() || {
-    initialized: false,
-    ready: false,
+  // Get execution service stats
+  const executionStats = executionService?.getStats() || {
+    isInitialized: false,
+    transactionQueueLength: 0,
+    isProcessingQueue: false
   };
 
   const databaseStats = dbConnection?.getConnectionInfo() || {
@@ -82,6 +84,7 @@ app.get("/", (_req: Request, res: Response) => {
       "order-installments": "/api/orders/:orderId/installments",
       "user-executions": "/api/executions/:userAddress",
       "debug-order": "/debug/order/:orderId",
+      "test-concurrent": "/test/concurrent-orders",
     },
   });
 });
@@ -234,6 +237,69 @@ app.delete(
       console.error("Failed to cancel DCA order:", error);
       res.status(500).json({
         error: "Failed to cancel DCA order",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Test concurrent processing endpoint
+app.post(
+  "/test/concurrent-orders",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dcaIntegrationService) {
+        res.status(400).json({
+          error: "DCA Integration Service not initialized",
+          status: "not_initialized",
+        });
+        return;
+      }
+
+      // Create test orders for concurrent processing
+      const testOrders = [
+        {
+          orderId: "test_concurrent_1",
+          userAddress: "0x4b4b30e2E7c6463b03CdFFD6c42329D357205334",
+          inputToken: "0xD2798F5Cc9E90646F8b0B9c58474b2F62149900d",
+          outputToken: "0xFA89d9276c7A325a4d4Df5Fc6bfA2D39018c3cD0",
+          totalAmount: "30000000",
+          amountPerInstallment: "10000000",
+          installmentsLeft: 2,
+          intervalSeconds: 30,
+          nextExecutionTime: new Date(Date.now() + 5000),
+          status: "active" as const,
+          createdAt: new Date(),
+        },
+        {
+          orderId: "test_concurrent_2",
+          userAddress: "0x4b4b30e2E7c6463b03CdFFD6c42329D357205334",
+          inputToken: "0xD2798F5Cc9E90646F8b0B9c58474b2F62149900d",
+          outputToken: "0xFA89d9276c7A325a4d4Df5Fc6bfA2D39018c3cD0",
+          totalAmount: "30000000",
+          amountPerInstallment: "10000000",
+          installmentsLeft: 2,
+          intervalSeconds: 30,
+          nextExecutionTime: new Date(Date.now() + 5000),
+          status: "active" as const,
+          createdAt: new Date(),
+        },
+      ];
+
+      console.log("🧪 Testing concurrent order processing...");
+
+      // Process orders concurrently
+      await dcaIntegrationService.handleMultipleOrders(testOrders);
+
+      res.status(200).json({
+        status: "success",
+        message: "Concurrent order processing test completed",
+        ordersProcessed: testOrders.length,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      res.status(500).json({
+        error: "Failed to test concurrent processing",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }

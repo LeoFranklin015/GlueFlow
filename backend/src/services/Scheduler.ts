@@ -32,10 +32,33 @@ export class Scheduler {
   private jobs: Map<string, SchedulerTask> = new Map();
   private scheduledJobs: Map<string, ScheduledDCAJob> = new Map();
   private executionCallback?: ExecutionCallback;
+  private retryCounts: Map<string, number> = new Map(); // Track retry counts per job
 
   constructor(executionCallback?: ExecutionCallback) {
     this.executionCallback = executionCallback;
     console.log("📅 Scheduler service initialized");
+  }
+
+  /**
+   * Get retry count for a job
+   */
+  private getRetryCount(jobId: string): number {
+    return this.retryCounts.get(jobId) || 0;
+  }
+
+  /**
+   * Increment retry count for a job
+   */
+  private incrementRetryCount(jobId: string): void {
+    const currentCount = this.getRetryCount(jobId);
+    this.retryCounts.set(jobId, currentCount + 1);
+  }
+
+  /**
+   * Clear retry count for a job (when it succeeds)
+   */
+  private clearRetryCount(jobId: string): void {
+    this.retryCounts.delete(jobId);
   }
 
   /**
@@ -46,96 +69,8 @@ export class Scheduler {
   }
 
   /**
-   * Schedule a DCA execution job
-   */
-  scheduleDCAExecution(
-    orderId: string,
-    userAddress: string,
-    inputToken: string,
-    outputToken: string,
-    amountPerInstallment: string,
-    installmentNumber: number,
-    totalInstallments: number,
-    executionTime: Date
-  ): string {
-    const jobId = `dca_${orderId}_${installmentNumber}`;
-
-    const scheduledJob: ScheduledDCAJob = {
-      jobId,
-      orderId,
-      userAddress,
-      inputToken,
-      outputToken,
-      amountPerInstallment,
-      installmentNumber,
-      totalInstallments,
-      nextExecutionTime: executionTime,
-      cronExpression: "", // Will be set based on scheduling method
-      isActive: true,
-      createdAt: new Date(),
-    };
-
-    try {
-      // Calculate delay until execution time
-      const now = new Date();
-      const delay = executionTime.getTime() - now.getTime();
-
-      if (delay <= 0) {
-        // Execute immediately if time has passed
-
-        setTimeout(async () => {
-          await this.executeJob(scheduledJob);
-        }, 0);
-        scheduledJob.cronExpression = "immediate";
-      } else if (delay < 60000) {
-        // Use setTimeout for delays less than 1 minute (more precise)
-
-        const timeoutId = setTimeout(async () => {
-          await this.executeJob(scheduledJob);
-        }, delay);
-
-        // Store timeout ID in a way that can be cancelled
-        this.jobs.set(jobId, {
-          stop: () => clearTimeout(timeoutId),
-          start: () => {}, // No-op for setTimeout
-          destroy: () => clearTimeout(timeoutId),
-        });
-        scheduledJob.cronExpression = `setTimeout:${delay}ms`;
-      } else {
-        // Use cron for longer delays (more than 1 minute)
-        const cronExpression = this.dateToCronExpression(executionTime);
-        const task = cron.schedule(
-          cronExpression,
-          async () => {
-            await this.executeJob(scheduledJob);
-          },
-          {
-            scheduled: false,
-            timezone: "UTC",
-          }
-        );
-
-        this.jobs.set(jobId, task);
-        task.start();
-        scheduledJob.cronExpression = cronExpression;
-      }
-
-      // Store the scheduled job
-      this.scheduledJobs.set(jobId, scheduledJob);
-
-      console.log(
-        `✅ Scheduled Order ${orderId} (${installmentNumber}/${totalInstallments})`
-      );
-
-      return jobId;
-    } catch (error) {
-      console.error(`❌ Failed to schedule DCA job ${jobId}:`, error);
-      throw error;
-    }
-  }
-
-  /**
    * Schedule multiple DCA installments for a single order
+   * Optimized for concurrent processing without artificial delays
    */
   scheduleMultipleDCAInstallments(
     orderId: string,
@@ -149,22 +84,8 @@ export class Scheduler {
   ): string[] {
     const jobIds: string[] = [];
 
-    // Schedule the first installment immediately
-    const firstJobId = this.scheduleDCAExecution(
-      orderId,
-      userAddress,
-      inputToken,
-      outputToken,
-      amountPerInstallment,
-      1,
-      totalInstallments,
-      firstExecutionTime
-    );
-
-    jobIds.push(firstJobId);
-
-    // Schedule subsequent installments with proper delays
-    for (let i = 2; i <= totalInstallments; i++) {
+    // Schedule all installments efficiently without blocking
+    for (let i = 1; i <= totalInstallments; i++) {
       // Calculate execution time relative to the first execution
       const executionTime = new Date(
         firstExecutionTime.getTime() + (i - 1) * intervalSeconds * 1000
@@ -196,6 +117,98 @@ export class Scheduler {
     );
 
     return jobIds;
+  }
+
+  /**
+   * Schedule a DCA execution job with optimized non-blocking approach
+   */
+  scheduleDCAExecution(
+    orderId: string,
+    userAddress: string,
+    inputToken: string,
+    outputToken: string,
+    amountPerInstallment: string,
+    installmentNumber: number,
+    totalInstallments: number,
+    executionTime: Date
+  ): string {
+    const jobId = `dca_${orderId}_${installmentNumber}`;
+
+    const scheduledJob: ScheduledDCAJob = {
+      jobId,
+      orderId,
+      userAddress,
+      inputToken,
+      outputToken,
+      amountPerInstallment,
+      installmentNumber,
+      totalInstallments,
+      nextExecutionTime: executionTime,
+      cronExpression: "",
+      isActive: true,
+      createdAt: new Date(),
+    };
+
+    try {
+      // Calculate delay until execution time
+      const now = new Date();
+      const delay = executionTime.getTime() - now.getTime();
+
+      if (delay <= 0) {
+        // Execute immediately if time has passed - use setImmediate for non-blocking
+        setImmediate(async () => {
+          await this.executeJob(scheduledJob);
+        });
+        scheduledJob.cronExpression = "immediate";
+      } else if (delay < 60000) {
+        // Use setTimeout for delays less than 1 minute (more precise and non-blocking)
+        const timeoutId = setTimeout(async () => {
+          await this.executeJob(scheduledJob);
+        }, delay);
+
+        // Store timeout ID in a way that can be cancelled
+        this.jobs.set(jobId, {
+          stop: () => clearTimeout(timeoutId),
+          start: () => {}, // No-op for setTimeout
+          destroy: () => clearTimeout(timeoutId),
+        });
+        scheduledJob.cronExpression = `setTimeout:${delay}ms`;
+      } else {
+        // Use cron for longer delays (more than 1 minute) - non-blocking
+        const cronExpression = this.dateToCronExpression(executionTime);
+
+        // Create cron job asynchronously to avoid blocking
+        setImmediate(() => {
+          const task = cron.schedule(
+            cronExpression,
+            async () => {
+              await this.executeJob(scheduledJob);
+            },
+            {
+              scheduled: false,
+              timezone: "UTC",
+            }
+          );
+
+          this.jobs.set(jobId, task);
+          task.start();
+        });
+
+        scheduledJob.cronExpression = cronExpression;
+      }
+
+      // Store the scheduled job
+      this.scheduledJobs.set(jobId, scheduledJob);
+
+      console.log(
+        `✅ Scheduled Order ${orderId} (${installmentNumber}/${totalInstallments})`
+      );
+
+      return jobId;
+    } catch (error) {
+      console.error(`❌ Failed to schedule DCA job ${jobId}:`, error);
+      throw error;
+    }
   }
 
   /**
@@ -409,6 +422,7 @@ export class Scheduler {
       // Mark job as completed
       scheduledJob.isActive = false;
       this.scheduledJobs.set(scheduledJob.jobId, scheduledJob);
+      this.clearRetryCount(scheduledJob.jobId); // Clear retry count on success
 
       console.log(`✅ Job ${scheduledJob.jobId} executed successfully`);
     } catch (error) {
@@ -430,6 +444,38 @@ export class Scheduler {
             } rescheduled for ${newExecutionTime.toISOString()}`
           );
           return;
+        }
+      }
+
+      // Handle other errors with exponential backoff
+      if (error instanceof Error && !error.message.includes("Too early")) {
+        const retryCount = this.getRetryCount(scheduledJob.jobId);
+        const maxRetries = 3;
+
+        if (retryCount < maxRetries) {
+          console.log(
+            `🔄 Other error detected, rescheduling job ${scheduledJob.jobId} with backoff`
+          );
+
+          // Calculate backoff delay: 5s, 10s, 20s
+          const backoffDelay = Math.min(5000 * Math.pow(2, retryCount), 20000);
+          const newExecutionTime = new Date(Date.now() + backoffDelay);
+
+          if (this.rescheduleJob(scheduledJob.jobId, newExecutionTime)) {
+            this.incrementRetryCount(scheduledJob.jobId);
+            console.log(
+              `✅ Job ${
+                scheduledJob.jobId
+              } rescheduled for ${newExecutionTime.toISOString()} with ${
+                backoffDelay / 1000
+              }s backoff`
+            );
+            return;
+          }
+        } else {
+          console.log(
+            `❌ Job ${scheduledJob.jobId} exceeded max retries (${maxRetries}), marking as failed`
+          );
         }
       }
 
