@@ -91,7 +91,6 @@ contract DCAEngine is ReentrancyGuard, Ownable {
         DCAOrder storage order = orders[_orderId];
         require(order.installmentsLeft > 0, "Order completed");
         require(block.timestamp >= order.nextExecutionTime, "Too early");
-        require(whitelistedRouters[_gluexRouter], "Invalid router");
         require(order.totalAmount >= order.amountPerInstallment, "Insufficient funds");
 
         // TESTNET MODE: Comment out router call for testing

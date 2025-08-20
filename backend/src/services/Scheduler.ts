@@ -1,4 +1,4 @@
-import * as cron from 'node-cron';
+import * as cron from "node-cron";
 
 // Interface for scheduled DCA execution jobs
 export interface ScheduledDCAJob {
@@ -20,11 +20,13 @@ export interface ScheduledDCAJob {
 export type ExecutionCallback = (job: ScheduledDCAJob) => Promise<void>;
 
 // Union type for different task types
-type SchedulerTask = cron.ScheduledTask | {
-  stop: () => void;
-  start: () => void;
-  destroy: () => void;
-};
+type SchedulerTask =
+  | cron.ScheduledTask
+  | {
+      stop: () => void;
+      start: () => void;
+      destroy: () => void;
+    };
 
 export class Scheduler {
   private jobs: Map<string, SchedulerTask> = new Map();
@@ -33,7 +35,7 @@ export class Scheduler {
 
   constructor(executionCallback?: ExecutionCallback) {
     this.executionCallback = executionCallback;
-    console.log('📅 Scheduler service initialized');
+    console.log("📅 Scheduler service initialized");
   }
 
   /**
@@ -57,7 +59,7 @@ export class Scheduler {
     executionTime: Date
   ): string {
     const jobId = `dca_${orderId}_${installmentNumber}`;
-    
+
     const scheduledJob: ScheduledDCAJob = {
       jobId,
       orderId,
@@ -68,9 +70,9 @@ export class Scheduler {
       installmentNumber,
       totalInstallments,
       nextExecutionTime: executionTime,
-      cronExpression: '', // Will be set based on scheduling method
+      cronExpression: "", // Will be set based on scheduling method
       isActive: true,
-      createdAt: new Date()
+      createdAt: new Date(),
     };
 
     try {
@@ -84,31 +86,35 @@ export class Scheduler {
         setTimeout(async () => {
           await this.executeJob(scheduledJob);
         }, 0);
-        scheduledJob.cronExpression = 'immediate';
+        scheduledJob.cronExpression = "immediate";
       } else if (delay < 60000) {
         // Use setTimeout for delays less than 1 minute (more precise)
 
         const timeoutId = setTimeout(async () => {
           await this.executeJob(scheduledJob);
         }, delay);
-        
+
         // Store timeout ID in a way that can be cancelled
-        this.jobs.set(jobId, { 
+        this.jobs.set(jobId, {
           stop: () => clearTimeout(timeoutId),
           start: () => {}, // No-op for setTimeout
-          destroy: () => clearTimeout(timeoutId)
+          destroy: () => clearTimeout(timeoutId),
         });
         scheduledJob.cronExpression = `setTimeout:${delay}ms`;
       } else {
         // Use cron for longer delays (more than 1 minute)
         const cronExpression = this.dateToCronExpression(executionTime);
-        const task = cron.schedule(cronExpression, async () => {
-          await this.executeJob(scheduledJob);
-        }, {
-          scheduled: false,
-          timezone: 'UTC'
-        });
-        
+        const task = cron.schedule(
+          cronExpression,
+          async () => {
+            await this.executeJob(scheduledJob);
+          },
+          {
+            scheduled: false,
+            timezone: "UTC",
+          }
+        );
+
         this.jobs.set(jobId, task);
         task.start();
         scheduledJob.cronExpression = cronExpression;
@@ -117,7 +123,9 @@ export class Scheduler {
       // Store the scheduled job
       this.scheduledJobs.set(jobId, scheduledJob);
 
-      console.log(`✅ Scheduled Order ${orderId} (${installmentNumber}/${totalInstallments})`);
+      console.log(
+        `✅ Scheduled Order ${orderId} (${installmentNumber}/${totalInstallments})`
+      );
 
       return jobId;
     } catch (error) {
@@ -141,10 +149,27 @@ export class Scheduler {
   ): string[] {
     const jobIds: string[] = [];
 
-    for (let i = 1; i <= totalInstallments; i++) {
-      // Calculate execution time for this installment
-      const executionTime = new Date(firstExecutionTime.getTime() + (i - 1) * intervalSeconds * 1000);
-      
+    // Schedule the first installment immediately
+    const firstJobId = this.scheduleDCAExecution(
+      orderId,
+      userAddress,
+      inputToken,
+      outputToken,
+      amountPerInstallment,
+      1,
+      totalInstallments,
+      firstExecutionTime
+    );
+
+    jobIds.push(firstJobId);
+
+    // Schedule subsequent installments with proper delays
+    for (let i = 2; i <= totalInstallments; i++) {
+      // Calculate execution time relative to the first execution
+      const executionTime = new Date(
+        firstExecutionTime.getTime() + (i - 1) * intervalSeconds * 1000
+      );
+
       const jobId = this.scheduleDCAExecution(
         orderId,
         userAddress,
@@ -155,11 +180,21 @@ export class Scheduler {
         totalInstallments,
         executionTime
       );
-      
+
       jobIds.push(jobId);
     }
 
-    console.log(`📋 Scheduled ${totalInstallments} installments for Order ${orderId}`);
+    console.log(
+      `📋 Scheduled ${totalInstallments} installments for Order ${orderId}`
+    );
+    console.log(`⏰ First execution: ${firstExecutionTime.toISOString()}`);
+    console.log(
+      `⏰ Last execution: ${new Date(
+        firstExecutionTime.getTime() +
+          (totalInstallments - 1) * intervalSeconds * 1000
+      ).toISOString()}`
+    );
+
     return jobIds;
   }
 
@@ -173,16 +208,16 @@ export class Scheduler {
 
       if (task && scheduledJob) {
         // Handle both cron jobs and setTimeout-based jobs
-        if ('stop' in task && typeof task.stop === 'function') {
+        if ("stop" in task && typeof task.stop === "function") {
           task.stop();
         }
-        if ('destroy' in task && typeof task.destroy === 'function') {
+        if ("destroy" in task && typeof task.destroy === "function") {
           task.destroy();
         }
-        
+
         // Mark as inactive
         scheduledJob.isActive = false;
-        
+
         this.jobs.delete(jobId);
         console.log(`🛑 Cancelled scheduled job: ${jobId}`);
         return true;
@@ -201,7 +236,7 @@ export class Scheduler {
    */
   cancelOrderJobs(orderId: string): number {
     let cancelledCount = 0;
-    
+
     for (const [jobId, scheduledJob] of this.scheduledJobs.entries()) {
       if (scheduledJob.orderId === orderId && scheduledJob.isActive) {
         if (this.cancelJob(jobId)) {
@@ -209,7 +244,7 @@ export class Scheduler {
         }
       }
     }
-    
+
     console.log(`🛑 Cancelled ${cancelledCount} jobs for DCA Order ${orderId}`);
     return cancelledCount;
   }
@@ -220,7 +255,7 @@ export class Scheduler {
   updateJobSchedule(jobId: string, newExecutionTime: Date): boolean {
     try {
       const scheduledJob = this.scheduledJobs.get(jobId);
-      
+
       if (!scheduledJob || !scheduledJob.isActive) {
         console.log(`⚠️  Job not found or inactive: ${jobId}`);
         return false;
@@ -241,7 +276,9 @@ export class Scheduler {
         newExecutionTime
       );
 
-      console.log(`🔄 Updated schedule for job ${jobId} to ${newExecutionTime.toISOString()}`);
+      console.log(
+        `🔄 Updated schedule for job ${jobId} to ${newExecutionTime.toISOString()}`
+      );
       return true;
     } catch (error) {
       console.error(`❌ Failed to update job schedule ${jobId}:`, error);
@@ -253,7 +290,9 @@ export class Scheduler {
    * Get all active scheduled jobs
    */
   getActiveJobs(): ScheduledDCAJob[] {
-    return Array.from(this.scheduledJobs.values()).filter(job => job.isActive);
+    return Array.from(this.scheduledJobs.values()).filter(
+      (job) => job.isActive
+    );
   }
 
   /**
@@ -261,7 +300,7 @@ export class Scheduler {
    */
   getOrderJobs(orderId: string): ScheduledDCAJob[] {
     return Array.from(this.scheduledJobs.values()).filter(
-      job => job.orderId === orderId && job.isActive
+      (job) => job.orderId === orderId && job.isActive
     );
   }
 
@@ -275,14 +314,14 @@ export class Scheduler {
     uniqueOrders: number;
   } {
     const allJobs = Array.from(this.scheduledJobs.values());
-    const activeJobs = allJobs.filter(job => job.isActive);
-    const uniqueOrders = new Set(allJobs.map(job => job.orderId)).size;
+    const activeJobs = allJobs.filter((job) => job.isActive);
+    const uniqueOrders = new Set(allJobs.map((job) => job.orderId)).size;
 
     return {
       totalJobs: allJobs.length,
       activeJobs: activeJobs.length,
       inactiveJobs: allJobs.length - activeJobs.length,
-      uniqueOrders
+      uniqueOrders,
     };
   }
 
@@ -290,15 +329,15 @@ export class Scheduler {
    * Stop all scheduled jobs (for graceful shutdown)
    */
   stopAll(): void {
-    console.log('🛑 Stopping all scheduled jobs...');
-    
+    console.log("🛑 Stopping all scheduled jobs...");
+
     for (const [jobId, task] of this.jobs.entries()) {
       try {
         // Handle both cron jobs and setTimeout-based jobs
-        if ('stop' in task && typeof task.stop === 'function') {
+        if ("stop" in task && typeof task.stop === "function") {
           task.stop();
         }
-        if ('destroy' in task && typeof task.destroy === 'function') {
+        if ("destroy" in task && typeof task.destroy === "function") {
           task.destroy();
         }
         console.log(`✅ Stopped job: ${jobId}`);
@@ -313,28 +352,92 @@ export class Scheduler {
     }
 
     this.jobs.clear();
-    console.log('✅ All scheduled jobs stopped');
+    console.log("✅ All scheduled jobs stopped");
+  }
+
+  /**
+   * Reschedule a failed job with proper timing
+   */
+  rescheduleJob(jobId: string, newExecutionTime: Date): boolean {
+    try {
+      const scheduledJob = this.scheduledJobs.get(jobId);
+      if (!scheduledJob) {
+        console.error(`❌ Job ${jobId} not found for rescheduling`);
+        return false;
+      }
+
+      // Cancel the existing job
+      this.cancelJob(jobId);
+
+      // Reschedule with new execution time
+      const newJobId = this.scheduleDCAExecution(
+        scheduledJob.orderId,
+        scheduledJob.userAddress,
+        scheduledJob.inputToken,
+        scheduledJob.outputToken,
+        scheduledJob.amountPerInstallment,
+        scheduledJob.installmentNumber,
+        scheduledJob.totalInstallments,
+        newExecutionTime
+      );
+
+      console.log(
+        `🔄 Rescheduled job ${jobId} -> ${newJobId} for ${newExecutionTime.toISOString()}`
+      );
+      return true;
+    } catch (error) {
+      console.error(`❌ Failed to reschedule job ${jobId}:`, error);
+      return false;
+    }
   }
 
   /**
    * Execute a scheduled job
    */
-  private async executeJob(job: ScheduledDCAJob): Promise<void> {
+  async executeJob(scheduledJob: ScheduledDCAJob): Promise<void> {
     try {
+      console.log(`🚀 Executing scheduled job: ${scheduledJob.jobId}`);
+
       if (this.executionCallback) {
-        await this.executionCallback(job);
+        await this.executionCallback(scheduledJob);
+      } else {
+        console.warn(
+          `⚠️ No execution callback set for job ${scheduledJob.jobId}`
+        );
       }
 
-      // Remove the job after execution (one-time execution)
-      this.jobs.delete(job.jobId);
-      job.isActive = false;
+      // Mark job as completed
+      scheduledJob.isActive = false;
+      this.scheduledJobs.set(scheduledJob.jobId, scheduledJob);
 
+      console.log(`✅ Job ${scheduledJob.jobId} executed successfully`);
     } catch (error) {
-      console.error(`❌ Error executing job ${job.jobId}:`, error);
-      
-      // Mark job as inactive on error
-      job.isActive = false;
-      this.jobs.delete(job.jobId);
+      console.error(`❌ Error executing job ${scheduledJob.jobId}:`, error);
+
+      // Check if it's a timing error and reschedule if possible
+      if (error instanceof Error && error.message.includes("Too early")) {
+        console.log(
+          `⏰ Timing error detected, attempting to reschedule job ${scheduledJob.jobId}`
+        );
+
+        // Calculate new execution time (add 5 seconds buffer)
+        const newExecutionTime = new Date(Date.now() + 5000);
+
+        if (this.rescheduleJob(scheduledJob.jobId, newExecutionTime)) {
+          console.log(
+            `✅ Job ${
+              scheduledJob.jobId
+            } rescheduled for ${newExecutionTime.toISOString()}`
+          );
+          return;
+        }
+      }
+
+      // Mark job as failed
+      scheduledJob.isActive = false;
+      this.scheduledJobs.set(scheduledJob.jobId, scheduledJob);
+
+      throw error;
     }
   }
 

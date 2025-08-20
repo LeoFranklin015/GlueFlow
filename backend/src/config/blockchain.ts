@@ -1,4 +1,7 @@
 import "dotenv/config"
+import { createWalletClient,http } from "viem";
+import { arbitrumSepolia } from "viem/chains";
+import { privateKeyToAccount } from 'viem/accounts'
 export interface BlockchainConfig {
   rpcUrl: string;
   chainId: number;
@@ -14,4 +17,11 @@ export const getBlockchainConfig = (): BlockchainConfig => {
     chainId: 421614, // Arbitrum Sepolia
     dcaContractAddress
   };
+
 };
+
+export const keeperWallet = createWalletClient({
+      chain: arbitrumSepolia,
+      transport: http(process.env.ARBITRUM_SEPOLIA_RPC_URL),
+      account: privateKeyToAccount(process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY as `0x`)
+    })

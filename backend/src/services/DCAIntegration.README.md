@@ -137,7 +137,7 @@ The service provides comprehensive statistics:
 {
   "eventListener": {
     "isWatching": true,
-    "contractAddress": "0x039eE3693800719aa75055497011f281Aa2Bd773"
+    "contractAddress": "0xFD583e04CDcDD70b0920a4ca821c78B90Dd511e2"
   },
   "scheduler": {
     "totalJobs": 15,

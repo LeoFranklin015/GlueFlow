@@ -9,9 +9,9 @@ async function main() {
     const [deployer] = await ethers.getSigners();
 
     // Use the newly deployed contract addresses
-    const mockUSDCAddress = "0x212E753B9A232800a26171b98D12623682737B12";
-    const mockWETHAddress = "0xC0E10134e6d2bef7a02162e509867D80fb2982B1";
-    const dcaEngineAddress = "0x039eE3693800719aa75055497011f281Aa2Bd773";
+    const mockUSDCAddress = "0xD2798F5Cc9E90646F8b0B9c58474b2F62149900d";
+    const mockWETHAddress = "0xFA89d9276c7A325a4d4Df5Fc6bfA2D39018c3cD0";
+    const dcaEngineAddress = "0xFD583e04CDcDD70b0920a4ca821c78B90Dd511e2";
 
     // Get contract instances
     const mockUSDC = await ethers.getContractAt("MockERC20", mockUSDCAddress);

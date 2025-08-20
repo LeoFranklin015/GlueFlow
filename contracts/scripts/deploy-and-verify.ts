@@ -76,55 +76,6 @@ async function main() {
     console.log("💳 Deployer USDC balance:", ethers.formatUnits(usdcBalance, 6));
     console.log("💳 Deployer WETH balance:", ethers.formatUnits(wethBalance, 18));
 
-    // Create a sample DCA order
-    console.log("\n📋 Creating sample DCA order...");
-    const totalAmount = ethers.parseUnits("50", 6); // 50 USDC
-    const installments = 5;
-    const intervalSeconds = 3600; // 1 hour
-    const minOutputPerSwap = ethers.parseUnits("0.001", 18);
-    const outputReceiver = deployer.address;
-
-    // Approve DCA contract to spend USDC
-    await mockUSDC.approve(dcaAddress, totalAmount);
-    console.log("✅ Approved DCA contract to spend 50 USDC");
-
-    // Create DCA order
-    const tx = await dcaEngine.createDCA(
-        usdcAddress,
-        wethAddress,
-        totalAmount,
-        installments,
-        intervalSeconds,
-        minOutputPerSwap,
-        outputReceiver
-    );
-
-    const receipt = await tx.wait();
-    if (!receipt) {
-        throw new Error("Transaction receipt is null");
-    }
-    
-    const orderLog = receipt.logs.find((log: any) => {
-        try {
-            const parsed = dcaEngine.interface.parseLog(log);
-            return parsed?.name === 'DCAOrderCreated';
-        } catch {
-            return false;
-        }
-    });
-    
-    if (!orderLog) {
-        throw new Error("DCAOrderCreated event not found");
-    }
-    
-    const parsedLog = dcaEngine.interface.parseLog(orderLog);
-    const orderIdValue = parsedLog?.args.orderId;
-    
-    console.log("✅ Created DCA order with ID:", orderIdValue.toString());
-
-    // Get order details
-    const order = await dcaEngine.orders(orderIdValue);
-    console.log("⏰ Next execution time:", new Date(Number(order.nextExecutionTime) * 1000).toISOString());
 
     // Wait before verification
     console.log("\n⏳ Waiting 30 seconds before verification...");
@@ -149,7 +100,6 @@ async function main() {
         mockUSDC: usdcAddress,
         mockWETH: wethAddress,
         dcaEngine: dcaAddress,
-        orderId: orderIdValue.toString(),
         verified: {
             usdc: usdcVerified,
             weth: wethVerified,
@@ -165,7 +115,6 @@ main()
             console.log("📍 Mock USDC:", result.mockUSDC, result.verified.usdc ? "✅" : "❌");
             console.log("📍 Mock WETH:", result.mockWETH, result.verified.weth ? "✅" : "❌");
             console.log("📍 DCA Engine:", result.dcaEngine, result.verified.dca ? "✅" : "❌");
-            console.log("📋 Sample Order ID:", result.orderId);
             
             console.log("\n🌐 Explorer Links:");
             console.log("🔗 Mock USDC: https://sepolia.arbiscan.io/address/" + result.mockUSDC);

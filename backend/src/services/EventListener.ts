@@ -1,5 +1,6 @@
 import { createPublicClient, http, parseAbiItem, Log, Address } from 'viem';
 import { arbitrumSepolia } from 'viem/chains';
+import { DCA_ABI } from '../abis/DCA';
 
 // DCA Order Created event structure based on the contract
 export interface DCAOrderCreatedEvent {
@@ -121,7 +122,7 @@ export class EventListener {
                 intervalSeconds: eventData.intervalSeconds.toString()
             });
 
-            const parsedOrder = this.extractDCAOrderParameters(eventData);
+            const parsedOrder = await this.extractDCAOrderParameters(eventData);
             console.log('📊 Parsed DCA Order:', parsedOrder);
 
             // Call the callback function to handle the new DCA order
@@ -164,9 +165,29 @@ export class EventListener {
     /**
      * Extract and format DCA order parameters for internal use
      */
-    private extractDCAOrderParameters(eventData: DCAOrderCreatedEvent): ParsedDCAOrder {
+    private async extractDCAOrderParameters(eventData: DCAOrderCreatedEvent): Promise<ParsedDCAOrder> {
         const amountPerInstallment = eventData.totalAmount / eventData.installments;
-        const nextExecutionTime = new Date(Date.now() + Number(eventData.intervalSeconds) * 1000);
+        
+        // Read the actual nextExecutionTime from the contract
+        let nextExecutionTime: Date;
+        try {
+            const orderData = await this.client.readContract({
+                address: this.dcaContractAddress,
+                abi: DCA_ABI,
+                functionName: 'orders',
+                args: [eventData.orderId]
+            }) as any[];
+
+            // The contract returns nextExecutionTime as a timestamp (uint256)
+            const contractNextExecutionTime = Number(orderData[7]); // nextExecutionTime is at index 7
+            nextExecutionTime = new Date(contractNextExecutionTime * 1000);
+            
+            console.log(`📅 Contract nextExecutionTime for order ${eventData.orderId}: ${nextExecutionTime.toISOString()}`);
+        } catch (error) {
+            console.error(`⚠️  Failed to read nextExecutionTime from contract for order ${eventData.orderId}, using fallback:`, error);
+            // Fallback to calculated time if contract read fails
+            nextExecutionTime = new Date(Date.now() + Number(eventData.intervalSeconds) * 1000);
+        }
 
         return {
             orderId: eventData.orderId.toString(),
