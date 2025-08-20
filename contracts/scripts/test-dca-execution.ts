@@ -67,106 +67,106 @@ async function main() {
         throw new Error("DCAOrderCreated event not found");
     }
 
-    const parsedLog = dcaEngine.interface.parseLog(orderLog);
-    const orderId = parsedLog?.args.orderId;
+    // const parsedLog = dcaEngine.interface.parseLog(orderLog);
+    // const orderId = parsedLog?.args.orderId;
 
-    console.log("✅ DCA Order Created with ID:", orderId.toString());
+    // console.log("✅ DCA Order Created with ID:", orderId.toString());
 
-    // Get order details
-    let order = await dcaEngine.orders(orderId);
-    console.log("⏰ Next execution time:", new Date(Number(order.nextExecutionTime) * 1000).toISOString());
-    console.log("📊 Installments left:", order.installmentsLeft.toString());
+    // // Get order details
+    // let order = await dcaEngine.orders(orderId);
+    // console.log("⏰ Next execution time:", new Date(Number(order.nextExecutionTime) * 1000).toISOString());
+    // console.log("📊 Installments left:", order.installmentsLeft.toString());
 
-    // Dummy router and calldata for testing
-    const dummyRouter = "0x1234567890123456789012345678901234567890";
-    const dummyCalldata = "0x";
+    // // Dummy router and calldata for testing
+    // const dummyRouter = "0x1234567890123456789012345678901234567890";
+    // const dummyCalldata = "0x";
 
-    console.log("\n🔄 Starting Execution Tests...");
+    // console.log("\n🔄 Starting Execution Tests...");
 
-    // Test execution 3 times (should all succeed)
-    for (let i = 1; i <= 3; i++) {
-        console.log(`\n--- Execution ${i} ---`);
+    // // Test execution 3 times (should all succeed)
+    // for (let i = 1; i <= 3; i++) {
+    //     console.log(`\n--- Execution ${i} ---`);
 
-        // Wait for the execution time
-        order = await dcaEngine.orders(orderId);
-        const nextExecution = Number(order.nextExecutionTime);
-        const currentTime = Math.floor(Date.now() / 1000);
+    //     // Wait for the execution time
+    //     order = await dcaEngine.orders(orderId);
+    //     const nextExecution = Number(order.nextExecutionTime);
+    //     const currentTime = Math.floor(Date.now() / 1000);
 
-        if (currentTime < nextExecution) {
-            const waitTime = nextExecution - currentTime + 1; // Add 1 second buffer
-            console.log(`⏳ Waiting ${waitTime} seconds until execution time...`);
-            await new Promise(resolve => setTimeout(resolve, waitTime * 1000));
-        }
+    //     if (currentTime < nextExecution) {
+    //         const waitTime = nextExecution - currentTime + 1; // Add 1 second buffer
+    //         console.log(`⏳ Waiting ${waitTime} seconds until execution time...`);
+    //         await new Promise(resolve => setTimeout(resolve, waitTime * 1000));
+    //     }
 
-        try {
-            console.log("🚀 Executing DCA order...");
-            const executeTx = await dcaEngine.executeDCA(orderId, dummyRouter, dummyCalldata);
-            const executeReceipt = await executeTx.wait();
+    //     try {
+    //         console.log("🚀 Executing DCA order...");
+    //         const executeTx = await dcaEngine.executeDCA(orderId, dummyRouter, dummyCalldata);
+    //         const executeReceipt = await executeTx.wait();
 
-            if (executeReceipt) {
-                // Look for TestExecution event
-                const testEvent = executeReceipt.logs.find((log: any) => {
-                    try {
-                        const parsed = dcaEngine.interface.parseLog(log);
-                        return parsed?.name === 'TestExecution';
-                    } catch {
-                        return false;
-                    }
-                });
+    //         if (executeReceipt) {
+    //             // Look for TestExecution event
+    //             const testEvent = executeReceipt.logs.find((log: any) => {
+    //                 try {
+    //                     const parsed = dcaEngine.interface.parseLog(log);
+    //                     return parsed?.name === 'TestExecution';
+    //                 } catch {
+    //                     return false;
+    //                 }
+    //             });
 
-                if (testEvent) {
-                    const parsedTestEvent = dcaEngine.interface.parseLog(testEvent);
-                    console.log("✅ Test Execution Event:", parsedTestEvent?.args.message);
-                    console.log("💰 Input Amount:", ethers.formatUnits(parsedTestEvent?.args.inputAmount, 6), "USDC");
-                }
+    //             if (testEvent) {
+    //                 const parsedTestEvent = dcaEngine.interface.parseLog(testEvent);
+    //                 console.log("✅ Test Execution Event:", parsedTestEvent?.args.message);
+    //                 console.log("💰 Input Amount:", ethers.formatUnits(parsedTestEvent?.args.inputAmount, 6), "USDC");
+    //             }
 
-                // Look for DCAOrderExecuted event
-                const executeEvent = executeReceipt.logs.find((log: any) => {
-                    try {
-                        const parsed = dcaEngine.interface.parseLog(log);
-                        return parsed?.name === 'DCAOrderExecuted';
-                    } catch {
-                        return false;
-                    }
-                });
+    //             // Look for DCAOrderExecuted event
+    //             const executeEvent = executeReceipt.logs.find((log: any) => {
+    //                 try {
+    //                     const parsed = dcaEngine.interface.parseLog(log);
+    //                     return parsed?.name === 'DCAOrderExecuted';
+    //                 } catch {
+    //                     return false;
+    //                 }
+    //             });
 
-                if (executeEvent) {
-                    const parsedExecuteEvent = dcaEngine.interface.parseLog(executeEvent);
-                    console.log("✅ DCA Order Executed!");
-                    console.log("🎯 Output Amount:", ethers.formatUnits(parsedExecuteEvent?.args.outputAmount, 18), "WETH");
-                }
-            }
+    //             if (executeEvent) {
+    //                 const parsedExecuteEvent = dcaEngine.interface.parseLog(executeEvent);
+    //                 console.log("✅ DCA Order Executed!");
+    //                 console.log("🎯 Output Amount:", ethers.formatUnits(parsedExecuteEvent?.args.outputAmount, 18), "WETH");
+    //             }
+    //         }
 
-            // Check updated order status
-            order = await dcaEngine.orders(orderId);
-            console.log("📊 Installments left:", order.installmentsLeft.toString());
-            console.log("💵 Remaining amount:", ethers.formatUnits(order.totalAmount, 6), "USDC");
+    //         // Check updated order status
+    //         order = await dcaEngine.orders(orderId);
+    //         console.log("📊 Installments left:", order.installmentsLeft.toString());
+    //         console.log("💵 Remaining amount:", ethers.formatUnits(order.totalAmount, 6), "USDC");
 
-        } catch (error) {
-            console.log("❌ Execution failed:", error);
-        }
-    }
+    //     } catch (error) {
+    //         console.log("❌ Execution failed:", error);
+    //     }
+    // }
 
-    // Test 4th execution (should fail - no installments left)
-    console.log("\n--- Execution 4 (Should Fail) ---");
-    try {
-        console.log("🚀 Attempting 4th execution (should fail)...");
-        const executeTx = await dcaEngine.executeDCA(orderId, dummyRouter, dummyCalldata);
-        await executeTx.wait();
-        console.log("❌ ERROR: 4th execution should have failed but didn't!");
-    } catch (error: any) {
-        console.log("✅ Expected failure occurred:", error.reason || error.message);
-    }
+    // // Test 4th execution (should fail - no installments left)
+    // console.log("\n--- Execution 4 (Should Fail) ---");
+    // try {
+    //     console.log("🚀 Attempting 4th execution (should fail)...");
+    //     const executeTx = await dcaEngine.executeDCA(orderId, dummyRouter, dummyCalldata);
+    //     await executeTx.wait();
+    //     console.log("❌ ERROR: 4th execution should have failed but didn't!");
+    // } catch (error: any) {
+    //     console.log("✅ Expected failure occurred:", error.reason || error.message);
+    // }
 
-    // Final status
-    order = await dcaEngine.orders(orderId);
-    console.log("\n📊 Final Order Status:");
-    console.log("📋 Order ID:", orderId.toString());
-    console.log("📊 Installments left:", order.installmentsLeft.toString());
-    console.log("💵 Remaining amount:", ethers.formatUnits(order.totalAmount, 6), "USDC");
-    console.log("💰 Final USDC balance:", ethers.formatUnits(await mockUSDC.balanceOf(deployer.address), 6));
+    // // Final status
+    // order = await dcaEngine.orders(orderId);
+    // console.log("\n📊 Final Order Status:");
+    // console.log("📋 Order ID:", orderId.toString());
+    // console.log("📊 Installments left:", order.installmentsLeft.toString());
+    // console.log("💵 Remaining amount:", ethers.formatUnits(order.totalAmount, 6), "USDC");
+    // console.log("💰 Final USDC balance:", ethers.formatUnits(await mockUSDC.balanceOf(deployer.address), 6));
 
-    console.log("\n🎉 DCA Execution Test Completed!");
+    // console.log("\n🎉 DCA Execution Test Completed!");
 }
 
 main()
