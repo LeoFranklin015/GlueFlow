@@ -38,7 +38,7 @@ export const CustomConnectButton = () => {
                   <button
                     onClick={openConnectModal}
                     type="button"
-                    className="px-2 py-3 bg-green-600 text-black rounded pixelated-border hover:bg-green-500 transition-colors flex items-center"
+                    className="px-6 py-2 rounded-full bg-white text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 flex items-center z-10"
                   >
                     Connect Wallet
                   </button>
@@ -49,37 +49,19 @@ export const CustomConnectButton = () => {
                   <button
                     onClick={openChainModal}
                     type="button"
-                    className="px-2 py-3 bg-red-600 text-black rounded pixelated-border hover:bg-red-500 transition-colors flex items-center"
+                    className="px-6 py-2 rounded-full bg-red-600 text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 flex items-center z-10"
                   >
                     Wrong network
                   </button>
                 );
               }
               return (
-                <div className="flex items-center gap-10">
-                  <Link href="/markets/create">
-                    <button
-                      style={{ display: "flex", alignItems: "center" }}
-                      type="button"
-                      className="flex items-center gap-3 px-2 py-2  hover:text-black rounded pixelated-border hover:bg-yellow-500 transition-colors text-green-500"
-                    >
-                      Create Market
-                    </button>
-                  </Link>
-                  <Link href="/markets/mymarkets">
-                    <button
-                      style={{ display: "flex", alignItems: "center" }}
-                      type="button"
-                      className="flex items-center gap-3 px-2 py-2  hover:text-black rounded pixelated-border hover:bg-yellow-500 transition-colors text-green-500"
-                    >
-                      My Markets
-                    </button>
-                  </Link>
+                <div className="flex items-center gap-3">
                   <button
                     onClick={openChainModal}
                     style={{ display: "flex", alignItems: "center" }}
                     type="button"
-                    className="flex items-center gap-3 px-2 py-2  hover:text-black rounded pixelated-border hover:bg-yellow-500 transition-colors text-green-500"
+                    className="flex justify-around items-center px-4 py-2 rounded-full bg-white text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 z-10"
                   >
                     {chain.hasIcon && (
                       <div
@@ -87,7 +69,7 @@ export const CustomConnectButton = () => {
                           background: chain.iconBackground,
                           width: 30,
                           height: 30,
-                          borderRadius: 999,
+                          borderRadius: 50,
                           overflow: "hidden",
                           marginRight: 4,
                         }}
@@ -108,7 +90,7 @@ export const CustomConnectButton = () => {
                   <button
                     onClick={openAccountModal}
                     type="button"
-                    className="px-2 py-3 bg-green-600 text-black rounded pixelated-border hover:bg-green-500 transition-colors flex items-center"
+                    className="px-6 py-3 rounded-full bg-white text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 flex items-center z-10"
                   >
                     {account.displayName}
                     {account.displayBalance
