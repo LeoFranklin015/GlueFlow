@@ -1,569 +1,631 @@
-import DCAOrder, { IDCAOrder } from '../models/DCAOrder';
-import DCAExecution, { IDCAExecution } from '../models/DCAExecution';
-import LimitOrder, { ILimitOrder } from '../models/LimitOrder';
-import { ParsedDCAOrder, ParsedLimitOrder } from './EventListener';
-import { ScheduledDCAJob } from './Scheduler';
+import DCAOrder, { IDCAOrder } from "../models/DCAOrder";
+import DCAExecution, { IDCAExecution } from "../models/DCAExecution";
+import LimitOrder, { ILimitOrder } from "../models/LimitOrder";
+import { ParsedDCAOrder, ParsedLimitOrder } from "./EventListener";
+import { ScheduledDCAJob } from "./Scheduler";
 
 export class DatabaseService {
-    private static instance: DatabaseService;
+  private static instance: DatabaseService;
 
-    private constructor() {}
+  private constructor() {}
 
-    public static getInstance(): DatabaseService {
-        if (!DatabaseService.instance) {
-            DatabaseService.instance = new DatabaseService();
-        }
-        return DatabaseService.instance;
+  public static getInstance(): DatabaseService {
+    if (!DatabaseService.instance) {
+      DatabaseService.instance = new DatabaseService();
     }
+    return DatabaseService.instance;
+  }
 
-    /**
-     * Save a new DCA order from blockchain event
-     */
-    async saveDCAOrder(parsedOrder: ParsedDCAOrder): Promise<IDCAOrder> {
-        try {
-            // Create installment array with scheduled times
-            const installments = [];
-            for (let i = 1; i <= parsedOrder.installmentsLeft; i++) {
-                const scheduledTime = new Date(
-                    parsedOrder.nextExecutionTime.getTime() + (i - 1) * parsedOrder.intervalSeconds * 1000
-                );
-                installments.push({
-                    installmentNumber: i,
-                    scheduledTime,
-                    status: 'pending'
-                });
-            }
+  /**
+   * Save a new DCA order from blockchain event
+   */
+  async saveDCAOrder(parsedOrder: ParsedDCAOrder): Promise<IDCAOrder> {
+    try {
+      // Create installment array with scheduled times
+      const installments = [];
+      for (let i = 1; i <= parsedOrder.installmentsLeft; i++) {
+        const scheduledTime = new Date(
+          parsedOrder.nextExecutionTime.getTime() +
+            (i - 1) * parsedOrder.intervalSeconds * 1000
+        );
+        installments.push({
+          installmentNumber: i,
+          scheduledTime,
+          status: "pending",
+        });
+      }
 
-            const dcaOrder = new DCAOrder({
-                orderId: parsedOrder.orderId,
-                userAddress: parsedOrder.userAddress,
-                inputToken: parsedOrder.inputToken,
-                outputToken: parsedOrder.outputToken,
-                totalAmount: parsedOrder.totalAmount,
-                amountPerInstallment: parsedOrder.amountPerInstallment,
-                installmentsLeft: parsedOrder.installmentsLeft,
-                totalInstallments: parsedOrder.installmentsLeft,
-                intervalSeconds: parsedOrder.intervalSeconds,
-                nextExecutionTime: parsedOrder.nextExecutionTime,
-                status: parsedOrder.status,
-                installments,
-                completedInstallments: 0
-            });
+      const dcaOrder = new DCAOrder({
+        orderId: parsedOrder.orderId,
+        userAddress: parsedOrder.userAddress,
+        inputToken: parsedOrder.inputToken,
+        outputToken: parsedOrder.outputToken,
+        totalAmount: parsedOrder.totalAmount,
+        amountPerInstallment: parsedOrder.amountPerInstallment,
+        installmentsLeft: parsedOrder.installmentsLeft,
+        totalInstallments: parsedOrder.installmentsLeft,
+        intervalSeconds: parsedOrder.intervalSeconds,
+        nextExecutionTime: parsedOrder.nextExecutionTime,
+        status: parsedOrder.status,
+        installments,
+        completedInstallments: 0,
+      });
 
-            const savedOrder = await dcaOrder.save();
-            console.log(`💾 Saved DCA Order: ${savedOrder.orderId} (${installments.length} installments)`);
-            return savedOrder;
-
-        } catch (error) {
-            console.error(`❌ Failed to save DCA order ${parsedOrder.orderId}:`, error);
-            throw error;
-        }
+      const savedOrder = await dcaOrder.save();
+      console.log(
+        `💾 Saved DCA Order: ${savedOrder.orderId} (${installments.length} installments)`
+      );
+      return savedOrder;
+    } catch (error) {
+      console.error(
+        `❌ Failed to save DCA order ${parsedOrder.orderId}:`,
+        error
+      );
+      throw error;
     }
+  }
 
-    /**
-     * Save a new Limit Order from blockchain event
-     */
-    async saveLimitOrder(parsedOrder: ParsedLimitOrder): Promise<ILimitOrder> {
-        try {
-            const limitOrder = new LimitOrder({
-                orderId: parsedOrder.orderId,
-                userAddress: parsedOrder.userAddress,
-                inputToken: parsedOrder.inputToken,
-                outputToken: parsedOrder.outputToken,
-                inputAmount: parsedOrder.inputAmount,
-                limitPrice: parsedOrder.limitPrice,
-                isBuy: parsedOrder.isBuy,
-                minOutputPerSwap: parsedOrder.minOutputPerSwap,
-                status: parsedOrder.status
-            });
+  /**
+   * Save a new Limit Order from blockchain event
+   */
+  async saveLimitOrder(parsedOrder: ParsedLimitOrder): Promise<ILimitOrder> {
+    try {
+      const limitOrder = new LimitOrder({
+        orderId: parsedOrder.orderId,
+        userAddress: parsedOrder.userAddress,
+        inputToken: parsedOrder.inputToken,
+        outputToken: parsedOrder.outputToken,
+        inputAmount: parsedOrder.inputAmount,
+        limitPrice: parsedOrder.limitPrice,
+        isBuy: parsedOrder.isBuy,
+        minOutputPerSwap: parsedOrder.minOutputPerSwap,
+        status: parsedOrder.status,
+      });
 
-            const savedOrder = await limitOrder.save();
-            console.log(`💾 Saved Limit Order: ${savedOrder.orderId}`);
-            return savedOrder;
-
-        } catch (error) {
-            console.error(`❌ Failed to save Limit Order ${parsedOrder.orderId}:`, error);
-            throw error;
-        }
+      const savedOrder = await limitOrder.save();
+      console.log(`💾 Saved Limit Order: ${savedOrder.orderId}`);
+      return savedOrder;
+    } catch (error) {
+      console.error(
+        `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
+        error
+      );
+      throw error;
     }
+  }
 
-    /**
-     * Create execution records for scheduled jobs
-     */
-    async createExecutionRecords(orderId: string, jobs: ScheduledDCAJob[]): Promise<IDCAExecution[]> {
-        try {
-            const executions = jobs.map(job => ({
-                orderId: job.orderId,
-                jobId: job.jobId,
-                userAddress: job.userAddress,
-                installmentNumber: job.installmentNumber,
-                totalInstallments: job.totalInstallments,
-                amountPerInstallment: job.amountPerInstallment,
-                inputToken: job.inputToken,
-                outputToken: job.outputToken,
-                scheduledTime: job.nextExecutionTime,
-                status: 'pending' as const,
-                retryCount: 0
-            }));
+  /**
+   * Create execution records for scheduled jobs
+   */
+  async createExecutionRecords(
+    orderId: string,
+    jobs: ScheduledDCAJob[]
+  ): Promise<IDCAExecution[]> {
+    try {
+      const executions = jobs.map((job) => ({
+        orderId: job.orderId,
+        jobId: job.jobId,
+        userAddress: job.userAddress,
+        installmentNumber: job.installmentNumber,
+        totalInstallments: job.totalInstallments,
+        amountPerInstallment: job.amountPerInstallment,
+        inputToken: job.inputToken,
+        outputToken: job.outputToken,
+        scheduledTime: job.nextExecutionTime,
+        status: "pending" as const,
+        retryCount: 0,
+      }));
 
-            const savedExecutions = await DCAExecution.insertMany(executions);
-            console.log(`💾 Created ${savedExecutions.length} execution records for Order: ${orderId}`);
-            return savedExecutions;
-
-        } catch (error) {
-            console.error(`❌ Failed to create execution records for order ${orderId}:`, error);
-            throw error;
-        }
+      const savedExecutions = await DCAExecution.insertMany(executions);
+      console.log(
+        `💾 Created ${savedExecutions.length} execution records for Order: ${orderId}`
+      );
+      return savedExecutions;
+    } catch (error) {
+      console.error(
+        `❌ Failed to create execution records for order ${orderId}:`,
+        error
+      );
+      throw error;
     }
+  }
 
-    /**
-     * Update execution status when job starts
-     */
-    async updateExecutionStart(jobId: string): Promise<void> {
-        try {
-            // Update DCAExecution record
-            await DCAExecution.findOneAndUpdate(
-                { jobId },
-                { 
-                    status: 'executing',
-                    executedAt: new Date()
-                }
-            );
-
-            // Update installment status in DCAOrder
-            const execution = await DCAExecution.findOne({ jobId });
-            if (execution) {
-                await DCAOrder.findOneAndUpdate(
-                    { 
-                        orderId: execution.orderId,
-                        'installments.installmentNumber': execution.installmentNumber
-                    },
-                    {
-                        $set: {
-                            'installments.$.status': 'executing',
-                            'installments.$.executedAt': new Date()
-                        }
-                    }
-                );
-            }
-
-            console.log(`📝 Updated execution start: ${jobId}`);
-
-        } catch (error) {
-            console.error(`❌ Failed to update execution start for job ${jobId}:`, error);
+  /**
+   * Update execution status when job starts
+   */
+  async updateExecutionStart(jobId: string): Promise<void> {
+    try {
+      // Update DCAExecution record
+      await DCAExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "executing",
+          executedAt: new Date(),
         }
+      );
+
+      // Update installment status in DCAOrder
+      const execution = await DCAExecution.findOne({ jobId });
+      if (execution) {
+        await DCAOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "installments.installmentNumber": execution.installmentNumber,
+          },
+          {
+            $set: {
+              "installments.$.status": "executing",
+              "installments.$.executedAt": new Date(),
+            },
+          }
+        );
+      }
+
+      console.log(`📝 Updated execution start: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update execution start for job ${jobId}:`,
+        error
+      );
     }
+  }
 
-    /**
-     * Update execution status when job completes successfully
-     */
-    async updateExecutionSuccess(jobId: string, transactionHash?: string, gasUsed?: string): Promise<void> {
-        try {
-            const completedAt = new Date();
+  /**
+   * Update execution status when job completes successfully
+   */
+  async updateExecutionSuccess(
+    jobId: string,
+    transactionHash?: string,
+    gasUsed?: string
+  ): Promise<void> {
+    try {
+      const completedAt = new Date();
 
-            // Update DCAExecution record
-            await DCAExecution.findOneAndUpdate(
-                { jobId },
-                { 
-                    status: 'completed',
-                    completedAt,
-                    transactionHash,
-                    gasUsed
-                }
-            );
-
-            // Update installment status in DCAOrder and check if order is complete
-            const execution = await DCAExecution.findOne({ jobId });
-            if (execution) {
-                // Update the specific installment
-                await DCAOrder.findOneAndUpdate(
-                    { 
-                        orderId: execution.orderId,
-                        'installments.installmentNumber': execution.installmentNumber
-                    },
-                    {
-                        $set: {
-                            'installments.$.status': 'completed',
-                            'installments.$.completedAt': completedAt,
-                            'installments.$.transactionHash': transactionHash,
-                            'installments.$.gasUsed': gasUsed
-                        },
-                        $inc: { completedInstallments: 1 }
-                    }
-                );
-
-                // Check if all installments are completed
-                await this.checkAndUpdateOrderCompletion(execution.orderId);
-            }
-
-            console.log(`✅ Updated execution success: ${jobId}`);
-
-        } catch (error) {
-            console.error(`❌ Failed to update execution success for job ${jobId}:`, error);
+      // Update DCAExecution record
+      await DCAExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "completed",
+          completedAt,
+          transactionHash,
+          gasUsed,
         }
+      );
+
+      // Update installment status in DCAOrder and check if order is complete
+      const execution = await DCAExecution.findOne({ jobId });
+      if (execution) {
+        // Update the specific installment
+        await DCAOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "installments.installmentNumber": execution.installmentNumber,
+          },
+          {
+            $set: {
+              "installments.$.status": "completed",
+              "installments.$.completedAt": completedAt,
+              "installments.$.transactionHash": transactionHash,
+              "installments.$.gasUsed": gasUsed,
+            },
+            $inc: { completedInstallments: 1 },
+          }
+        );
+
+        // Check if all installments are completed
+        await this.checkAndUpdateOrderCompletion(execution.orderId);
+      }
+
+      console.log(`✅ Updated execution success: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update execution success for job ${jobId}:`,
+        error
+      );
     }
+  }
 
-    /**
-     * Update execution status when job fails
-     */
-    async updateExecutionFailure(jobId: string, errorMessage: string): Promise<void> {
-        try {
-            const completedAt = new Date();
+  /**
+   * Update execution status when job fails
+   */
+  async updateExecutionFailure(
+    jobId: string,
+    errorMessage: string
+  ): Promise<void> {
+    try {
+      const completedAt = new Date();
 
-            // Update DCAExecution record
-            await DCAExecution.findOneAndUpdate(
-                { jobId },
-                { 
-                    status: 'failed',
-                    completedAt,
-                    errorMessage,
-                    $inc: { retryCount: 1 }
-                }
-            );
-
-            // Update installment status in DCAOrder
-            const execution = await DCAExecution.findOne({ jobId });
-            if (execution) {
-                await DCAOrder.findOneAndUpdate(
-                    { 
-                        orderId: execution.orderId,
-                        'installments.installmentNumber': execution.installmentNumber
-                    },
-                    {
-                        $set: {
-                            'installments.$.status': 'failed',
-                            'installments.$.completedAt': completedAt,
-                            'installments.$.errorMessage': errorMessage
-                        }
-                    }
-                );
-
-                // Check if we should mark the entire order as failed
-                await this.checkAndUpdateOrderCompletion(execution.orderId);
-            }
-
-            console.log(`❌ Updated execution failure: ${jobId}`);
-
-        } catch (error) {
-            console.error(`❌ Failed to update execution failure for job ${jobId}:`, error);
+      // Update DCAExecution record
+      await DCAExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "failed",
+          completedAt,
+          errorMessage,
+          $inc: { retryCount: 1 },
         }
+      );
+
+      // Update installment status in DCAOrder
+      const execution = await DCAExecution.findOne({ jobId });
+      if (execution) {
+        await DCAOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "installments.installmentNumber": execution.installmentNumber,
+          },
+          {
+            $set: {
+              "installments.$.status": "failed",
+              "installments.$.completedAt": completedAt,
+              "installments.$.errorMessage": errorMessage,
+            },
+          }
+        );
+
+        // Check if we should mark the entire order as failed
+        await this.checkAndUpdateOrderCompletion(execution.orderId);
+      }
+
+      console.log(`❌ Updated execution failure: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update execution failure for job ${jobId}:`,
+        error
+      );
     }
+  }
 
-    /**
-     * Get DCA orders for a user
-     */
-    async getUserDCAOrders(userAddress: string, status?: string): Promise<IDCAOrder[]> {
-        try {
-            const query: any = { userAddress };
-            if (status) {
-                query.status = status;
-            }
+  /**
+   * Get DCA orders for a user
+   */
+  async getUserDCAOrders(
+    userAddress: string,
+    status?: string
+  ): Promise<IDCAOrder[]> {
+    try {
+      const query: any = { userAddress };
+      if (status) {
+        query.status = status;
+      }
 
-            const orders = await DCAOrder.find(query).sort({ createdAt: -1 });
-            return orders;
+      const orders = await DCAOrder.find(query).sort({ createdAt: -1 });
+      return orders;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get DCA orders for user ${userAddress}:`,
+        error
+      );
+      throw error;
+    }
+  }
 
-        } catch (error) {
-            console.error(`❌ Failed to get DCA orders for user ${userAddress}:`, error);
-            throw error;
+  /**
+   * Get executions for a DCA order
+   */
+  async getOrderExecutions(orderId: string): Promise<IDCAExecution[]> {
+    try {
+      const executions = await DCAExecution.find({ orderId }).sort({
+        installmentNumber: 1,
+      });
+      return executions;
+    } catch (error) {
+      console.error(`❌ Failed to get executions for order ${orderId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get executions for a user
+   */
+  async getUserExecutions(
+    userAddress: string,
+    limit: number = 50
+  ): Promise<IDCAExecution[]> {
+    try {
+      const executions = await DCAExecution.find({ userAddress })
+        .sort({ createdAt: -1 })
+        .limit(limit);
+      return executions;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get executions for user ${userAddress}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Get dashboard statistics
+   */
+  async getDashboardStats(): Promise<{
+    totalOrders: number;
+    activeOrders: number;
+    completedOrders: number;
+    totalExecutions: number;
+    successfulExecutions: number;
+    failedExecutions: number;
+  }> {
+    try {
+      const [
+        totalOrders,
+        activeOrders,
+        completedOrders,
+        totalExecutions,
+        successfulExecutions,
+        failedExecutions,
+      ] = await Promise.all([
+        DCAOrder.countDocuments(),
+        DCAOrder.countDocuments({ status: "active" }),
+        DCAOrder.countDocuments({ status: "completed" }),
+        DCAExecution.countDocuments(),
+        DCAExecution.countDocuments({ status: "completed" }),
+        DCAExecution.countDocuments({ status: "failed" }),
+      ]);
+
+      return {
+        totalOrders,
+        activeOrders,
+        completedOrders,
+        totalExecutions,
+        successfulExecutions,
+        failedExecutions,
+      };
+    } catch (error) {
+      console.error("❌ Failed to get dashboard stats:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update DCA order status
+   */
+  async updateOrderStatus(
+    orderId: string,
+    status: "active" | "completed" | "cancelled" | "failed"
+  ): Promise<void> {
+    try {
+      await DCAOrder.findOneAndUpdate({ orderId }, { status });
+      console.log(`📝 Updated order ${orderId} status to: ${status}`);
+    } catch (error) {
+      console.error(`❌ Failed to update order status for ${orderId}:`, error);
+    }
+  }
+
+  /**
+   * Check if all installments are completed and update order status accordingly
+   */
+  private async checkAndUpdateOrderCompletion(orderId: string): Promise<void> {
+    try {
+      const order = await DCAOrder.findOne({ orderId });
+      if (!order) return;
+
+      const completedInstallments = order.installments.filter(
+        (inst) => inst.status === "completed"
+      ).length;
+      const failedInstallments = order.installments.filter(
+        (inst) => inst.status === "failed"
+      ).length;
+      const totalInstallments = order.totalInstallments;
+
+      let newStatus = order.status;
+
+      if (completedInstallments === totalInstallments) {
+        // All installments completed successfully
+        newStatus = "completed";
+        console.log(
+          `🎉 DCA Order ${orderId} completed - all ${totalInstallments} installments done`
+        );
+      } else if (
+        failedInstallments > 0 &&
+        completedInstallments + failedInstallments === totalInstallments
+      ) {
+        // Some installments failed, but all are processed
+        newStatus = "failed";
+        console.log(
+          `❌ DCA Order ${orderId} failed - ${failedInstallments} installments failed`
+        );
+      }
+
+      if (newStatus !== order.status) {
+        await DCAOrder.findOneAndUpdate(
+          { orderId },
+          {
+            status: newStatus,
+            installmentsLeft: totalInstallments - completedInstallments,
+          }
+        );
+        console.log(`📝 Updated DCA Order ${orderId} status to: ${newStatus}`);
+      }
+    } catch (error) {
+      console.error(
+        `❌ Failed to check order completion for ${orderId}:`,
+        error
+      );
+    }
+  }
+
+  /**
+   * Get installment details for a specific order
+   */
+  async getOrderInstallments(orderId: string): Promise<{
+    orderId: string;
+    totalInstallments: number;
+    completedInstallments: number;
+    installments: any[];
+  } | null> {
+    try {
+      const order = await DCAOrder.findOne({ orderId });
+      if (!order) return null;
+
+      return {
+        orderId: order.orderId,
+        totalInstallments: order.totalInstallments,
+        completedInstallments: order.completedInstallments,
+        installments: order.installments.map((inst) => ({
+          installmentNumber: inst.installmentNumber,
+          scheduledTime: inst.scheduledTime,
+          status: inst.status,
+          transactionHash: inst.transactionHash,
+          executedAt: inst.executedAt,
+          completedAt: inst.completedAt,
+          gasUsed: inst.gasUsed,
+          errorMessage: inst.errorMessage,
+        })),
+      };
+    } catch (error) {
+      console.error(
+        `❌ Failed to get installments for order ${orderId}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Get recent activity for dashboard
+   */
+  async getRecentActivity(limit: number = 20): Promise<{
+    recentOrders: IDCAOrder[];
+    recentExecutions: IDCAExecution[];
+  }> {
+    try {
+      const [recentOrders, recentExecutions] = await Promise.all([
+        DCAOrder.find().sort({ createdAt: -1 }).limit(limit),
+        DCAExecution.find().sort({ createdAt: -1 }).limit(limit),
+      ]);
+
+      return {
+        recentOrders,
+        recentExecutions,
+      };
+    } catch (error) {
+      console.error("❌ Failed to get recent activity:", error);
+      throw error;
+    }
+  }
+
+  // ===== LIMIT ORDER METHODS =====
+
+  /**
+   * Get Limit Orders for a user
+   */
+  async getUserLimitOrders(
+    userAddress: string,
+    status?: string
+  ): Promise<ILimitOrder[]> {
+    try {
+      const query: any = { userAddress };
+      if (status) {
+        query.status = status;
+      }
+
+      const orders = await LimitOrder.find(query).sort({ createdAt: -1 });
+      return orders;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get Limit Orders for user ${userAddress}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Get Limit Order by ID
+   */
+  async getLimitOrder(orderId: string): Promise<ILimitOrder | null> {
+    try {
+      const order = await LimitOrder.findOne({ orderId });
+      return order;
+    } catch (error) {
+      console.error(`❌ Failed to get Limit Order ${orderId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update Limit Order status
+   */
+  async updateLimitOrderStatus(
+    orderId: string,
+    status: "active" | "executed" | "cancelled" | "expired"
+  ): Promise<void> {
+    try {
+      await LimitOrder.findOneAndUpdate({ orderId }, { status });
+      console.log(`📝 Updated Limit Order ${orderId} status to: ${status}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update Limit Order status for ${orderId}:`,
+        error
+      );
+    }
+  }
+
+  /**
+   * Mark Limit Order as executed
+   */
+  async markLimitOrderExecuted(
+    orderId: string,
+    outputAmount: string,
+    executedPrice: string,
+    keeper: string,
+    executionTransactionHash: string
+  ): Promise<void> {
+    try {
+      await LimitOrder.findOneAndUpdate(
+        { orderId },
+        {
+          status: "executed",
+          executedAt: new Date(),
+          outputAmount,
+          executedPrice,
+          keeper,
+          executionTransactionHash,
         }
+      );
+      console.log(`✅ Marked Limit Order ${orderId} as executed`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to mark Limit Order ${orderId} as executed:`,
+        error
+      );
     }
+  }
 
-    /**
-     * Get executions for a DCA order
-     */
-    async getOrderExecutions(orderId: string): Promise<IDCAExecution[]> {
-        try {
-            const executions = await DCAExecution.find({ orderId })
-                .sort({ installmentNumber: 1 });
-            return executions;
+  /**
+   * Get Limit Order statistics
+   */
+  async getLimitOrderStats(): Promise<{
+    totalOrders: number;
+    activeOrders: number;
+    executedOrders: number;
+    cancelledOrders: number;
+  }> {
+    try {
+      const [totalOrders, activeOrders, executedOrders, cancelledOrders] =
+        await Promise.all([
+          LimitOrder.countDocuments(),
+          LimitOrder.countDocuments({ status: "active" }),
+          LimitOrder.countDocuments({ status: "executed" }),
+          LimitOrder.countDocuments({ status: "cancelled" }),
+        ]);
 
-        } catch (error) {
-            console.error(`❌ Failed to get executions for order ${orderId}:`, error);
-            throw error;
-        }
+      return {
+        totalOrders,
+        activeOrders,
+        executedOrders,
+        cancelledOrders,
+      };
+    } catch (error) {
+      console.error("❌ Failed to get Limit Order stats:", error);
+      throw error;
     }
+  }
 
-    /**
-     * Get executions for a user
-     */
-    async getUserExecutions(userAddress: string, limit: number = 50): Promise<IDCAExecution[]> {
-        try {
-            const executions = await DCAExecution.find({ userAddress })
-                .sort({ createdAt: -1 })
-                .limit(limit);
-            return executions;
-
-        } catch (error) {
-            console.error(`❌ Failed to get executions for user ${userAddress}:`, error);
-            throw error;
-        }
-    }
-
-    /**
-     * Get dashboard statistics
-     */
-    async getDashboardStats(): Promise<{
-        totalOrders: number;
-        activeOrders: number;
-        completedOrders: number;
-        totalExecutions: number;
-        successfulExecutions: number;
-        failedExecutions: number;
-    }> {
-        try {
-            const [
-                totalOrders,
-                activeOrders,
-                completedOrders,
-                totalExecutions,
-                successfulExecutions,
-                failedExecutions
-            ] = await Promise.all([
-                DCAOrder.countDocuments(),
-                DCAOrder.countDocuments({ status: 'active' }),
-                DCAOrder.countDocuments({ status: 'completed' }),
-                DCAExecution.countDocuments(),
-                DCAExecution.countDocuments({ status: 'completed' }),
-                DCAExecution.countDocuments({ status: 'failed' })
-            ]);
-
-            return {
-                totalOrders,
-                activeOrders,
-                completedOrders,
-                totalExecutions,
-                successfulExecutions,
-                failedExecutions
-            };
-
-        } catch (error) {
-            console.error('❌ Failed to get dashboard stats:', error);
-            throw error;
-        }
-    }
-
-    /**
-     * Update DCA order status
-     */
-    async updateOrderStatus(orderId: string, status: 'active' | 'completed' | 'cancelled' | 'failed'): Promise<void> {
-        try {
-            await DCAOrder.findOneAndUpdate(
-                { orderId },
-                { status }
-            );
-            console.log(`📝 Updated order ${orderId} status to: ${status}`);
-
-        } catch (error) {
-            console.error(`❌ Failed to update order status for ${orderId}:`, error);
-        }
-    }
-
-    /**
-     * Check if all installments are completed and update order status accordingly
-     */
-    private async checkAndUpdateOrderCompletion(orderId: string): Promise<void> {
-        try {
-            const order = await DCAOrder.findOne({ orderId });
-            if (!order) return;
-
-            const completedInstallments = order.installments.filter(inst => inst.status === 'completed').length;
-            const failedInstallments = order.installments.filter(inst => inst.status === 'failed').length;
-            const totalInstallments = order.totalInstallments;
-
-            let newStatus = order.status;
-
-            if (completedInstallments === totalInstallments) {
-                // All installments completed successfully
-                newStatus = 'completed';
-                console.log(`🎉 DCA Order ${orderId} completed - all ${totalInstallments} installments done`);
-            } else if (failedInstallments > 0 && (completedInstallments + failedInstallments) === totalInstallments) {
-                // Some installments failed, but all are processed
-                newStatus = 'failed';
-                console.log(`❌ DCA Order ${orderId} failed - ${failedInstallments} installments failed`);
-            }
-
-            if (newStatus !== order.status) {
-                await DCAOrder.findOneAndUpdate(
-                    { orderId },
-                    { 
-                        status: newStatus,
-                        installmentsLeft: totalInstallments - completedInstallments
-                    }
-                );
-                console.log(`📝 Updated DCA Order ${orderId} status to: ${newStatus}`);
-            }
-
-        } catch (error) {
-            console.error(`❌ Failed to check order completion for ${orderId}:`, error);
-        }
-    }
-
-    /**
-     * Get installment details for a specific order
-     */
-    async getOrderInstallments(orderId: string): Promise<{
-        orderId: string;
-        totalInstallments: number;
-        completedInstallments: number;
-        installments: any[];
-    } | null> {
-        try {
-            const order = await DCAOrder.findOne({ orderId });
-            if (!order) return null;
-
-            return {
-                orderId: order.orderId,
-                totalInstallments: order.totalInstallments,
-                completedInstallments: order.completedInstallments,
-                installments: order.installments.map(inst => ({
-                    installmentNumber: inst.installmentNumber,
-                    scheduledTime: inst.scheduledTime,
-                    status: inst.status,
-                    transactionHash: inst.transactionHash,
-                    executedAt: inst.executedAt,
-                    completedAt: inst.completedAt,
-                    gasUsed: inst.gasUsed,
-                    errorMessage: inst.errorMessage
-                }))
-            };
-
-        } catch (error) {
-            console.error(`❌ Failed to get installments for order ${orderId}:`, error);
-            throw error;
-        }
-    }
-
-    /**
-     * Get recent activity for dashboard
-     */
-    async getRecentActivity(limit: number = 20): Promise<{
-        recentOrders: IDCAOrder[];
-        recentExecutions: IDCAExecution[];
-    }> {
-        try {
-            const [recentOrders, recentExecutions] = await Promise.all([
-                DCAOrder.find().sort({ createdAt: -1 }).limit(limit),
-                DCAExecution.find().sort({ createdAt: -1 }).limit(limit)
-            ]);
-
-            return {
-                recentOrders,
-                recentExecutions
-            };
-
-        } catch (error) {
-            console.error('❌ Failed to get recent activity:', error);
-            throw error;
-        }
-    }
-
-    // ===== LIMIT ORDER METHODS =====
-
-    /**
-     * Get Limit Orders for a user
-     */
-    async getUserLimitOrders(userAddress: string, status?: string): Promise<ILimitOrder[]> {
-        try {
-            const query: any = { userAddress };
-            if (status) {
-                query.status = status;
-            }
-
-            const orders = await LimitOrder.find(query).sort({ createdAt: -1 });
-            return orders;
-
-        } catch (error) {
-            console.error(`❌ Failed to get Limit Orders for user ${userAddress}:`, error);
-            throw error;
-        }
-    }
-
-    /**
-     * Get Limit Order by ID
-     */
-    async getLimitOrder(orderId: string): Promise<ILimitOrder | null> {
-        try {
-            const order = await LimitOrder.findOne({ orderId });
-            return order;
-
-        } catch (error) {
-            console.error(`❌ Failed to get Limit Order ${orderId}:`, error);
-            throw error;
-        }
-    }
-
-    /**
-     * Update Limit Order status
-     */
-    async updateLimitOrderStatus(orderId: string, status: 'active' | 'executed' | 'cancelled' | 'expired'): Promise<void> {
-        try {
-            await LimitOrder.findOneAndUpdate(
-                { orderId },
-                { status }
-            );
-            console.log(`📝 Updated Limit Order ${orderId} status to: ${status}`);
-
-        } catch (error) {
-            console.error(`❌ Failed to update Limit Order status for ${orderId}:`, error);
-        }
-    }
-
-    /**
-     * Mark Limit Order as executed
-     */
-    async markLimitOrderExecuted(
-        orderId: string, 
-        outputAmount: string, 
-        executedPrice: string, 
-        keeper: string,
-        executionTransactionHash: string
-    ): Promise<void> {
-        try {
-            await LimitOrder.findOneAndUpdate(
-                { orderId },
-                {
-                    status: 'executed',
-                    executedAt: new Date(),
-                    outputAmount,
-                    executedPrice,
-                    keeper,
-                    executionTransactionHash
-                }
-            );
-            console.log(`✅ Marked Limit Order ${orderId} as executed`);
-
-        } catch (error) {
-            console.error(`❌ Failed to mark Limit Order ${orderId} as executed:`, error);
-        }
-    }
-
-    /**
-     * Get Limit Order statistics
-     */
-    async getLimitOrderStats(): Promise<{
-        totalOrders: number;
-        activeOrders: number;
-        executedOrders: number;
-        cancelledOrders: number;
-    }> {
-        try {
-            const [totalOrders, activeOrders, executedOrders, cancelledOrders] = await Promise.all([
-                LimitOrder.countDocuments(),
-                LimitOrder.countDocuments({ status: 'active' }),
-                LimitOrder.countDocuments({ status: 'executed' }),
-                LimitOrder.countDocuments({ status: 'cancelled' })
-            ]);
-
-            return {
-                totalOrders,
-                activeOrders,
-                executedOrders,
-                cancelledOrders
-            };
-
-        } catch (error) {
-            console.error('❌ Failed to get Limit Order stats:', error);
-            throw error;
-        }
-    }
+  async getActiveLimitOrders(): Promise<any[]> {
+    const data = await LimitOrder.find({ status: "active" });
+    return data;
+  }
 }

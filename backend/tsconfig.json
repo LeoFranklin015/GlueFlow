@@ -24,7 +24,8 @@
     "allowSyntheticDefaultImports": true
   },
   "include": [
-    "src/**/*"
+    "src/**/*","*",
+    "execute-limit-orders.ts"
   ],
   "exclude": [
     "node_modules",
