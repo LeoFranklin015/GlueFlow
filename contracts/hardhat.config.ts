@@ -51,7 +51,16 @@ const config: HardhatUserConfig = {
     arbitrumSepolia: {
       type: "http",
       url: process.env.ARBITRUM_SEPOLIA_RPC_URL || "",
-      accounts: process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY ? [process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY] : [],
+      accounts: process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY
+        ? [process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY]
+        : [],
+    },
+    hyperEVM: {
+      type: "http",
+      url: process.env.HYPEREVM_RPC_URL || "",
+      accounts: process.env.HYPEREVM_PRIVATE_KEY
+        ? [process.env.HYPEREVM_PRIVATE_KEY]
+        : [],
     },
   },
   verify: {
@@ -68,7 +77,6 @@ const config: HardhatUserConfig = {
           url: "https://sepolia.arbiscan.io",
           apiUrl: "https://api-sepolia.arbiscan.io/api",
         },
-
       },
     },
   },
