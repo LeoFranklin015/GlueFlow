@@ -1,9 +1,17 @@
 "use client";
 
 import type React from "react";
-
 import { useEffect, useRef, useState } from "react";
-import { MeshGradient } from "@paper-design/shaders-react";
+import dynamic from "next/dynamic";
+
+// Dynamically import MeshGradient to prevent hydration issues
+const MeshGradient = dynamic(
+  () => import("@paper-design/shaders-react").then((mod) => mod.MeshGradient),
+  {
+    ssr: false,
+    loading: () => <div className="absolute inset-0 w-full h-full bg-black" />,
+  }
+);
 
 interface ShaderBackgroundProps {
   children: React.ReactNode;
@@ -12,8 +20,11 @@ interface ShaderBackgroundProps {
 export default function ShaderBackground({ children }: ShaderBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isActive, setIsActive] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
+    setIsMounted(true);
+
     const handleMouseEnter = () => setIsActive(true);
     const handleMouseLeave = () => setIsActive(false);
 
@@ -76,20 +87,21 @@ export default function ShaderBackground({ children }: ShaderBackgroundProps) {
         </defs>
       </svg>
 
-      {/* Background Shaders */}
-      <MeshGradient
-        className="absolute inset-0 w-full h-full"
-        colors={["#000000", "#8b5cf6", "#808080", "#1e1b4b", "#4c1d95"]}
-        speed={0.3}
-        backgroundColor="#000000"
-      />
-      <MeshGradient
-        className="absolute inset-0 w-full h-full opacity-60"
-        colors={["#000000", "#808080", "#8b5cf6", "#000000"]}
-        speed={0.2}
-        wireframe="true"
-        backgroundColor="transparent"
-      />
+      {/* Background Shaders - Only render when mounted */}
+      {isMounted && (
+        <>
+          <MeshGradient
+            className="absolute inset-0 w-full h-full"
+            colors={["#000000", "#8b5cf6", "#808080", "#1e1b4b", "#4c1d95"]}
+            speed={0.3}
+          />
+          <MeshGradient
+            className="absolute inset-0 w-full h-full opacity-60"
+            colors={["#000000", "#808080", "#8b5cf6", "#000000"]}
+            speed={0.2}
+          />
+        </>
+      )}
 
       {children}
     </div>

@@ -13,8 +13,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import ShaderBackground from "@/components/shader-background";
-import Header from "@/components/header";
 
 interface Token {
   symbol: string;
@@ -98,22 +96,7 @@ export default function DCAPage() {
   const toTokenData = tokens.find((t) => t.symbol === toToken);
 
   return (
-    <ShaderBackground>
-      <Header />
-      <div className="absolute top-8 left-8 right-8 z-20">
-        <div
-          className="inline-flex items-center px-4 py-2 rounded-full bg-white/15 backdrop-blur-sm relative"
-          style={{
-            filter: "url(#glass-effect)",
-          }}
-        >
-          <div className="absolute top-0 left-1 right-1 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent rounded-full" />
-          <span className="text-white/90 text-sm font-light relative z-10">
-            🔄 Dollar Cost Averaging
-          </span>
-        </div>
-      </div>
-
+    <>
       <div className="absolute top-24 left-8 right-8 bottom-8 z-20 overflow-auto">
         <div className="max-w-7xl mx-auto">
           <div className="mb-8">
@@ -440,6 +423,6 @@ export default function DCAPage() {
           </div>
         </div>
       </div>
-    </ShaderBackground>
+    </>
   );
 }

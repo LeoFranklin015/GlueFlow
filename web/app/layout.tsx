@@ -4,7 +4,7 @@ import { Figtree } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
 import { Instrument_Serif } from "next/font/google";
 import "./globals.css";
-import Provider from "./components/Provider";
+import ClientProviders from "./components/ClientProviders";
 
 const figtree = Figtree({
   subsets: ["latin"],
@@ -44,11 +44,9 @@ html {
 }
         `}</style>
       </head>
-      <Provider>
-        <body className={`${figtree.variable} ${instrumentSerif.variable}`}>
-          {children}
-        </body>
-      </Provider>
+      <body className={`${figtree.variable} ${instrumentSerif.variable}`}>
+        <ClientProviders>{children}</ClientProviders>
+      </body>
     </html>
   );
 }
