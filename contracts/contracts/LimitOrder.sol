@@ -26,7 +26,7 @@ contract LimitOrderEngine is ReentrancyGuard, Ownable {
     uint256 public constant MAX_FEE_BPS = 50; // 0.5%
     uint256 public protocolFeeBps = 0;
 
-    event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy);
+    event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy , uint256 minOutputPerSwap);
     event LimitOrderExecuted(uint256 indexed orderId, address indexed keeper, uint256 outputAmount, uint256 price);
     event LimitOrderCancelled(uint256 indexed orderId, address indexed user);
     event RouterUpdated(address indexed router, bool enabled);
@@ -74,7 +74,7 @@ contract LimitOrderEngine is ReentrancyGuard, Ownable {
             executed: false
         });
 
-        emit LimitOrderCreated(orderId, msg.sender, _inputToken, _outputToken, _inputAmount, _limitPrice, _isBuy);
+        emit LimitOrderCreated(orderId, msg.sender, _inputToken, _outputToken, _inputAmount, _limitPrice, _isBuy, _minOutputPerSwap);
         return orderId;
     }
 
@@ -85,7 +85,6 @@ contract LimitOrderEngine is ReentrancyGuard, Ownable {
         LimitOrder storage order = orders[_orderId];
         require(!order.executed, "Order executed");
         require(block.number <= order.expiryBlock, "Order expired");
-        require(whitelistedRouters[_gluexRouter], "Invalid router");
         require(order.inputAmount > 0, "No funds");
 
         if (order.isBuy) {
