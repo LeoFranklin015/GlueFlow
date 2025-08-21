@@ -88,6 +88,8 @@ export class ExecutionService {
   private async executeDCAOrderInternal(job: any): Promise<any> {
     console.log(`🚀 Executing DCA Order: ${job.orderId}`);
 
+    console.log(job);
+
     try {
       // Update execution status to started
       await this.dbService.updateExecutionStart(job.jobId);
@@ -100,12 +102,12 @@ export class ExecutionService {
 
       // Get quote from GlueX
       const routerData = await getQuote({
-        chainID: "arbitrum",
-        inputToken: "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-        outputToken: "0x912ce59144191c1204e64559fe8253a0e49e6548",
-        userAddress: "0x5A4830885f12438E00D8f4d98e9Fe083e707698C",
-        outputReceiver: "0x5A4830885f12438E00D8f4d98e9Fe083e707698C",
-        inputAmount: "1000",
+        chainID: "hyperevm",
+        inputToken: job.inputToken,
+        outputToken: job.outputToken,
+        userAddress: process.env.DCA_CONTRACT_ADDRESS as `0x`,
+        outputReceiver: job.userAddress,
+        inputAmount: job.amountPerInstallment,
       });
 
       if (!routerData?.data?.result) {

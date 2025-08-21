@@ -101,9 +101,9 @@ contract DCAEngineMainnet is ReentrancyGuard, Ownable {
         revert("Router call failed");
     }
 
-        // order.totalAmount -= order.amountPerInstallment;
-        // order.installmentsLeft -= 1;
-        // order.nextExecutionTime += order.intervalSeconds;
+        order.totalAmount -= order.amountPerInstallment;
+        order.installmentsLeft -= 1;
+        order.nextExecutionTime += order.intervalSeconds;
 
         emit DCAOrderExecuted(_orderId, msg.sender, order.totalAmount);
         return true;

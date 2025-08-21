@@ -13,6 +13,7 @@ async function main() {
   // Use the newly deployed contract addresses
   const HYPEAddress = "0x2222222222222222222222222222222222222222";
   const WHYPEAddress = "0x5555555555555555555555555555555555555555";
+  const FEUSDAddress = "0x02c6a2fa58cc01a18b8d9e00ea48d65e4df26c70";
   const dcaEngineAddress = "0xf04c6341B704872C3712F1dF70dcE55407D88DBA";
 
   // Get contract instances
@@ -38,8 +39,8 @@ async function main() {
     },
     body: JSON.stringify({
       chainID: "hyperevm",
-      inputToken: WHYPEAddress,
-      outputToken: HYPEAddress,
+      inputToken: HYPEAddress,
+      outputToken: FEUSDAddress,
       inputAmount: totalAmount.toString(),
       orderType: "SELL",
       userAddress: dcaEngineAddress,
@@ -60,7 +61,7 @@ async function main() {
   //   console.log(data.result.calldata);
 
   const gasEstimate = await dcaEngine.executeDCA.estimateGas(
-    0,
+    1,
     data.result.router,
     data.result.calldata
   );
@@ -71,7 +72,7 @@ async function main() {
   console.log(gasPrice);
 
   const createTx = await dcaEngine.executeDCA(
-    0,
+    1,
     data.result.router,
     data.result.calldata
   );
