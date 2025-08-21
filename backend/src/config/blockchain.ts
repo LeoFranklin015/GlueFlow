@@ -1,7 +1,8 @@
 import "dotenv/config";
 import { createWalletClient, http } from "viem";
-import { arbitrumSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
+import { hyperevmMainnet } from "./chains";
+
 export interface BlockchainConfig {
   rpcUrl: string;
   chainId: number;
@@ -11,7 +12,9 @@ export interface BlockchainConfig {
 
 export const getBlockchainConfig = (): BlockchainConfig => {
   const rpcUrl =
-    process.env.RPC_URL || process.env.ARBITRUM_SEPOLIA_RPC_URL || "";
+    process.env.RPC_URL ||
+    process.env.HYPEREVM_RPC_URL ||
+    "https://rpc.hyperevm.com";
   const dcaContractAddress =
     process.env.DCA_CONTRACT_ADDRESS ||
     "0x0000000000000000000000000000000000000000"; // Placeholder - will be set after deployment
@@ -21,16 +24,16 @@ export const getBlockchainConfig = (): BlockchainConfig => {
 
   return {
     rpcUrl,
-    chainId: 421614, // Arbitrum Sepolia
+    chainId: 999, // HyperEVM Mainnet
     dcaContractAddress,
     limitOrderContractAddress,
   };
 };
 
 export const keeperWallet = createWalletClient({
-  chain: arbitrumSepolia,
-  transport: http(process.env.ARBITRUM_SEPOLIA_RPC_URL),
+  chain: hyperevmMainnet,
+  transport: http(process.env.HYPEREVM_RPC_URL || "https://rpc.hyperevm.com"),
   account: privateKeyToAccount(
-    process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY as `0x`
+    process.env.HYPEREVM_MAINNET_PRIVATE_KEY as `0x`
   ),
 });

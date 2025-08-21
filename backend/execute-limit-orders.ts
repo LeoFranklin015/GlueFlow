@@ -2,8 +2,8 @@ import { DatabaseService } from "./src/services/DatabaseService";
 import { DatabaseConnection } from "./src/config/database";
 import { getBlockchainConfig } from "./src/config/blockchain";
 import { createWalletClient, http, parseAbi } from "viem";
-import { arbitrumSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
+import { hyperevmMainnet } from "./src/config/chains";
 import "dotenv/config";
 
 const LIMIT_ORDER_ABI = [
@@ -57,19 +57,19 @@ async function executeLimitOrders() {
     console.log("📋 Limit Order Contract:", config.limitOrderContractAddress);
 
     // Check if private key is available
-    if (!process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY) {
+    if (!process.env.HYPEREVM_MAINNET_PRIVATE_KEY) {
       throw new Error(
-        "ARBITRUM_SEPOLIA_PRIVATE_KEY environment variable is required"
+        "HYPEREVM_MAINNET_PRIVATE_KEY environment variable is required"
       );
     }
 
     // Initialize wallet client
     const account = privateKeyToAccount(
-      process.env.ARBITRUM_SEPOLIA_PRIVATE_KEY as `0x`
+      process.env.HYPEREVM_MAINNET_PRIVATE_KEY as `0x`
     );
     const walletClient = createWalletClient({
       account,
-      chain: arbitrumSepolia,
+      chain: hyperevmMainnet,
       transport: http(config.rpcUrl),
     });
 

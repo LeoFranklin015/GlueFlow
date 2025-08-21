@@ -23,7 +23,7 @@ async function main() {
     dcaEngineAddress
   );
 
-  const createTx = await dcaEngine.cancelDCA(0);
+  const createTx = await dcaEngine.cancelDCA(3);
 
   const createReceipt = await createTx.wait();
   //   if (!createReceipt) {

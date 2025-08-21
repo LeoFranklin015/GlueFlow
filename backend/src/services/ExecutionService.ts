@@ -5,7 +5,7 @@ import { getQuote } from "./GlueXservice";
 import { parseAbi } from "viem";
 import { DCA_ABI } from "../abis/DCA";
 import { createPublicClient, http } from "viem";
-import { arbitrumSepolia } from "viem/chains";
+import { hyperevmMainnet } from "../config/chains";
 
 /**
  * DCA Execution Service
@@ -29,9 +29,11 @@ export class ExecutionService {
 
     // Initialize blockchain client for reading contract state
     this.client = createPublicClient({
-      chain: arbitrumSepolia,
+      chain: hyperevmMainnet,
       transport: http(
-        process.env.RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc"
+        process.env.RPC_URL ||
+          process.env.HYPEREVM_RPC_URL ||
+          "https://rpc.hyperevm.com"
       ),
     });
 

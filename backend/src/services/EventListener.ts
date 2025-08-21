@@ -1,7 +1,7 @@
 import { createPublicClient, http, parseAbiItem, Log, Address } from "viem";
-import { arbitrumSepolia } from "viem/chains";
 import { DCA_ABI } from "../abis/DCA";
 import { LIMIT_ORDER_ABI } from "../abis/LimitOrder";
+import { hyperevmMainnet } from "../config/chains";
 
 // DCA Order Created event structure based on the contract
 export interface DCAOrderCreatedEvent {
@@ -80,7 +80,7 @@ export class EventListener {
     limitOrderCallback?: LimitOrderCallback
   ) {
     this.client = createPublicClient({
-      chain: arbitrumSepolia,
+      chain: hyperevmMainnet,
       transport: http(rpcUrl),
     });
     this.dcaContractAddress = dcaContractAddress as Address;
