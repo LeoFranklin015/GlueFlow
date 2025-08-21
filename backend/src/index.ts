@@ -85,6 +85,10 @@ app.get("/", (_req: Request, res: Response) => {
       "user-executions": "/api/executions/:userAddress",
       "debug-order": "/debug/order/:orderId",
       "test-concurrent": "/test/concurrent-orders",
+      "limit-orders": "/api/limit-orders",
+      "user-limit-orders": "/api/limit-orders/:userAddress",
+      "limit-order": "/api/limit-orders/:orderId",
+      "limit-order-stats": "/api/limit-orders/stats",
     },
   });
 });
@@ -448,6 +452,121 @@ app.get(
   }
 );
 
+// ===== LIMIT ORDER API ENDPOINTS =====
+
+// Get all limit orders
+app.get(
+  "/api/limit-orders",
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      // For now, return empty array - you can implement pagination later
+      res.json({
+        message: "Limit Orders endpoint",
+        orders: [],
+        count: 0,
+      });
+    } catch (error) {
+      console.error("Failed to get limit orders:", error);
+      res.status(500).json({
+        error: "Failed to get limit orders",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get limit orders for a specific user
+app.get(
+  "/api/limit-orders/:userAddress",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const { userAddress } = req.params;
+      const status = req.query.status as string;
+
+      const orders = await dbService.getUserLimitOrders(userAddress, status);
+      res.json({
+        message: "User Limit Orders",
+        userAddress,
+        orders,
+        count: orders.length,
+      });
+    } catch (error) {
+      console.error("Failed to get user limit orders:", error);
+      res.status(500).json({
+        error: "Failed to get user limit orders",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get specific limit order by ID
+app.get(
+  "/api/limit-orders/:orderId",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const { orderId } = req.params;
+      const order = await dbService.getLimitOrder(orderId);
+
+      if (!order) {
+        res.status(404).json({ error: "Limit Order not found" });
+        return;
+      }
+
+      res.json({
+        message: "Limit Order details",
+        order,
+      });
+    } catch (error) {
+      console.error("Failed to get limit order:", error);
+      res.status(500).json({
+        error: "Failed to get limit order",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get limit order statistics
+app.get(
+  "/api/limit-orders/stats",
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const stats = await dbService.getLimitOrderStats();
+      res.json({
+        message: "Limit Order Statistics",
+        stats,
+      });
+    } catch (error) {
+      console.error("Failed to get limit order stats:", error);
+      res.status(500).json({
+        error: "Failed to get limit order stats",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
 // Debug endpoint to check contract state
 app.get(
   "/debug/order/:orderId",
@@ -532,8 +651,27 @@ async function initializeServices() {
       // Initialize with placeholder address for API availability
       eventListener = new EventListener(
         config.rpcUrl,
-        config.dcaContractAddress
+        config.dcaContractAddress,
+        config.limitOrderContractAddress
       );
+
+      // Set up LimitOrder callback to save to database
+      eventListener.setLimitOrderCallback(async (parsedOrder) => {
+        try {
+          if (dbService) {
+            await dbService.saveLimitOrder(parsedOrder);
+            console.log(
+              `💾 Limit Order ${parsedOrder.orderId} saved to database`
+            );
+          }
+        } catch (error) {
+          console.error(
+            `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
+            error
+          );
+        }
+      });
+
       dcaIntegrationService = new DCAIntegrationService(
         eventListener,
         scheduler
@@ -545,9 +683,27 @@ async function initializeServices() {
       // Initialize EventListener
       eventListener = new EventListener(
         config.rpcUrl,
-        config.dcaContractAddress
+        config.dcaContractAddress,
+        config.limitOrderContractAddress
       );
       console.log("✅ EventListener initialized");
+
+      // Set up LimitOrder callback to save to database
+      eventListener.setLimitOrderCallback(async (parsedOrder) => {
+        try {
+          if (dbService) {
+            await dbService.saveLimitOrder(parsedOrder);
+            console.log(
+              `💾 Limit Order ${parsedOrder.orderId} saved to database`
+            );
+          }
+        } catch (error) {
+          console.error(
+            `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
+            error
+          );
+        }
+      });
 
       // Initialize DCA Integration Service
       dcaIntegrationService = new DCAIntegrationService(

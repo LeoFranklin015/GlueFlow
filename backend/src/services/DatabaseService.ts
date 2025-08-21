@@ -1,6 +1,7 @@
 import DCAOrder, { IDCAOrder } from '../models/DCAOrder';
 import DCAExecution, { IDCAExecution } from '../models/DCAExecution';
-import { ParsedDCAOrder } from './EventListener';
+import LimitOrder, { ILimitOrder } from '../models/LimitOrder';
+import { ParsedDCAOrder, ParsedLimitOrder } from './EventListener';
 import { ScheduledDCAJob } from './Scheduler';
 
 export class DatabaseService {
@@ -55,6 +56,33 @@ export class DatabaseService {
 
         } catch (error) {
             console.error(`❌ Failed to save DCA order ${parsedOrder.orderId}:`, error);
+            throw error;
+        }
+    }
+
+    /**
+     * Save a new Limit Order from blockchain event
+     */
+    async saveLimitOrder(parsedOrder: ParsedLimitOrder): Promise<ILimitOrder> {
+        try {
+            const limitOrder = new LimitOrder({
+                orderId: parsedOrder.orderId,
+                userAddress: parsedOrder.userAddress,
+                inputToken: parsedOrder.inputToken,
+                outputToken: parsedOrder.outputToken,
+                inputAmount: parsedOrder.inputAmount,
+                limitPrice: parsedOrder.limitPrice,
+                isBuy: parsedOrder.isBuy,
+                minOutputPerSwap: parsedOrder.minOutputPerSwap,
+                status: parsedOrder.status
+            });
+
+            const savedOrder = await limitOrder.save();
+            console.log(`💾 Saved Limit Order: ${savedOrder.orderId}`);
+            return savedOrder;
+
+        } catch (error) {
+            console.error(`❌ Failed to save Limit Order ${parsedOrder.orderId}:`, error);
             throw error;
         }
     }
@@ -425,6 +453,116 @@ export class DatabaseService {
 
         } catch (error) {
             console.error('❌ Failed to get recent activity:', error);
+            throw error;
+        }
+    }
+
+    // ===== LIMIT ORDER METHODS =====
+
+    /**
+     * Get Limit Orders for a user
+     */
+    async getUserLimitOrders(userAddress: string, status?: string): Promise<ILimitOrder[]> {
+        try {
+            const query: any = { userAddress };
+            if (status) {
+                query.status = status;
+            }
+
+            const orders = await LimitOrder.find(query).sort({ createdAt: -1 });
+            return orders;
+
+        } catch (error) {
+            console.error(`❌ Failed to get Limit Orders for user ${userAddress}:`, error);
+            throw error;
+        }
+    }
+
+    /**
+     * Get Limit Order by ID
+     */
+    async getLimitOrder(orderId: string): Promise<ILimitOrder | null> {
+        try {
+            const order = await LimitOrder.findOne({ orderId });
+            return order;
+
+        } catch (error) {
+            console.error(`❌ Failed to get Limit Order ${orderId}:`, error);
+            throw error;
+        }
+    }
+
+    /**
+     * Update Limit Order status
+     */
+    async updateLimitOrderStatus(orderId: string, status: 'active' | 'executed' | 'cancelled' | 'expired'): Promise<void> {
+        try {
+            await LimitOrder.findOneAndUpdate(
+                { orderId },
+                { status }
+            );
+            console.log(`📝 Updated Limit Order ${orderId} status to: ${status}`);
+
+        } catch (error) {
+            console.error(`❌ Failed to update Limit Order status for ${orderId}:`, error);
+        }
+    }
+
+    /**
+     * Mark Limit Order as executed
+     */
+    async markLimitOrderExecuted(
+        orderId: string, 
+        outputAmount: string, 
+        executedPrice: string, 
+        keeper: string,
+        executionTransactionHash: string
+    ): Promise<void> {
+        try {
+            await LimitOrder.findOneAndUpdate(
+                { orderId },
+                {
+                    status: 'executed',
+                    executedAt: new Date(),
+                    outputAmount,
+                    executedPrice,
+                    keeper,
+                    executionTransactionHash
+                }
+            );
+            console.log(`✅ Marked Limit Order ${orderId} as executed`);
+
+        } catch (error) {
+            console.error(`❌ Failed to mark Limit Order ${orderId} as executed:`, error);
+        }
+    }
+
+    /**
+     * Get Limit Order statistics
+     */
+    async getLimitOrderStats(): Promise<{
+        totalOrders: number;
+        activeOrders: number;
+        executedOrders: number;
+        cancelledOrders: number;
+    }> {
+        try {
+            const [totalOrders, activeOrders, executedOrders, cancelledOrders] = await Promise.all([
+                LimitOrder.countDocuments(),
+                LimitOrder.countDocuments({ status: 'active' }),
+                LimitOrder.countDocuments({ status: 'executed' }),
+                LimitOrder.countDocuments({ status: 'cancelled' })
+            ]);
+
+            return {
+                totalOrders,
+                activeOrders,
+                executedOrders,
+                cancelledOrders
+            };
+
+        } catch (error) {
+            console.error('❌ Failed to get Limit Order stats:', error);
             throw error;
         }
     }
