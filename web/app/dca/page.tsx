@@ -15,6 +15,7 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { TokenList, getToken, getTokenSymbol } from "@/lib/tokenList";
 import { fetchUserDCAOrders, DCAOrder } from "@/lib/backend";
+import { useAccount } from "wagmi";
 
 interface Token {
   symbol: string;
@@ -34,9 +35,6 @@ const tokens: Token[] = TokenList.map((token) => ({
   icon: token.branding.logoUri, // Use actual logo URI instead of emojis
 }));
 
-// Hardcoded user address
-const USER_ADDRESS = "0x10554Bcd53d229b5c979aac2E00864a2415B06F5";
-
 export default function DCAPage() {
   const [fromToken, setFromToken] = useState<string>("");
   const [toToken, setToToken] = useState<string>("");
@@ -44,18 +42,19 @@ export default function DCAPage() {
   const [installments, setInstallments] = useState<string>("10");
   const [interval, setInterval] = useState<number[]>([1]);
   const [intervalUnit, setIntervalUnit] = useState<string>("Hours");
-  const [minOutput, setMinOutput] = useState<string>("0.019");
-  const [receiverAddress, setReceiverAddress] = useState<string>("0x123...");
   const [dcaOrders, setDcaOrders] = useState<DCAOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const { address } = useAccount();
 
   // Fetch DCA orders on component mount
   useEffect(() => {
     const loadDCAOrders = async () => {
       try {
-        setLoading(true);
-        const orders = await fetchUserDCAOrders(USER_ADDRESS);
-        setDcaOrders(orders);
+        if (address) {
+          setLoading(true);
+          const orders = await fetchUserDCAOrders(address);
+          setDcaOrders(orders);
+        }
       } catch (error) {
         console.error("Failed to load DCA orders:", error);
       } finally {
@@ -64,7 +63,7 @@ export default function DCAPage() {
     };
 
     loadDCAOrders();
-  }, []);
+  }, [address]);
 
   const amountPerPurchase =
     totalAmount && installments
@@ -428,7 +427,7 @@ export default function DCAPage() {
                             <div className="flex items-center gap-3">
                               <div>
                                 <h4 className="font-medium text-white">
-                                  #{order.orderId.slice(-6)}
+                                  #{Number(order.orderId.slice(-6)) + 1}
                                 </h4>
                                 <div className="flex items-center gap-2 mt-1">
                                   <div className="flex items-center gap-1">

@@ -29,6 +29,40 @@ export interface DCAOrder {
   blockNumber?: number;
 }
 
+export interface TWAPOrder {
+  orderId: string;
+  userAddress: string;
+  inputToken: string;
+  outputToken: string;
+  totalAmount: string;
+  amountPerChunk: string;
+  chunksLeft: number;
+  totalChunks: number;
+  timeWindow: number;
+  startTime: string;
+  endTime: string;
+  nextExecutionTime: string;
+  outputReceiver: string;
+  status: "active" | "completed" | "cancelled" | "failed";
+  chunks: {
+    chunkNumber: number;
+    scheduledTime: string;
+    status: "pending" | "executing" | "completed" | "failed";
+    transactionHash?: string;
+    executedAt?: string;
+    completedAt?: string;
+    gasUsed?: string;
+    errorMessage?: string;
+    inputAmount?: string;
+    outputAmount?: string;
+  }[];
+  completedChunks: number;
+  createdAt: string;
+  updatedAt: string;
+  transactionHash?: string;
+  blockNumber?: number;
+}
+
 export const fetchUserDCAOrders = async (
   userAddress: string,
   status?: string
@@ -48,6 +82,29 @@ export const fetchUserDCAOrders = async (
     return orders;
   } catch (error) {
     console.error("Failed to fetch DCA orders:", error);
+    return [];
+  }
+};
+
+export const fetchUserTWAPOrders = async (
+  userAddress: string,
+  status?: string
+): Promise<TWAPOrder[]> => {
+  try {
+    const url = status
+      ? `${backendURL}/api/twap-orders/${userAddress}?status=${status}`
+      : `${backendURL}/api/twap-orders/${userAddress}`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+
+    const orders = await response.json();
+    return orders;
+  } catch (error) {
+    console.error("Failed to fetch TWAP orders:", error);
     return [];
   }
 };
