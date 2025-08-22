@@ -30,7 +30,6 @@ const LIMIT_ORDER_ABI = [
       { name: "limitPrice", type: "uint256" },
       { name: "isBuy", type: "bool" },
       { name: "expiryBlock", type: "uint256" },
-      { name: "minOutputPerSwap", type: "uint256" },
       { name: "executed", type: "bool" },
     ],
     stateMutability: "view",
@@ -134,7 +133,7 @@ async function executeLimitOrders() {
         // Update order status in database
         await dbService.markLimitOrderExecuted(
           order.orderId,
-          order.minOutputPerSwap, // Use minOutputPerSwap as outputAmount for now
+          order.inputAmount, // Use minOutputPerSwap as outputAmount for now
           executionPrice.toString(),
           account.address,
           hash

@@ -84,7 +84,6 @@ export class DatabaseService {
         inputAmount: parsedOrder.inputAmount,
         limitPrice: parsedOrder.limitPrice,
         isBuy: parsedOrder.isBuy,
-        minOutputPerSwap: parsedOrder.minOutputPerSwap,
         status: parsedOrder.status,
       });
 

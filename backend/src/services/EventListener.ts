@@ -39,7 +39,6 @@ export interface LimitOrderCreatedEvent {
   inputAmount: bigint;
   limitPrice: bigint;
   isBuy: boolean;
-  minOutputPerSwap: bigint;
 }
 
 // Parsed Limit Order data for internal use
@@ -51,7 +50,6 @@ export interface ParsedLimitOrder {
   inputAmount: string;
   limitPrice: string;
   isBuy: boolean;
-  minOutputPerSwap: string;
   status: "active";
   createdAt: Date;
 }
@@ -151,7 +149,7 @@ export class EventListener {
       );
 
       const limitOrderCreatedEvent = parseAbiItem(
-        "event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy, uint256 minOutputPerSwap)"
+        "event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy)"
       );
 
       const twapOrderCreatedEvent = parseAbiItem(
@@ -293,7 +291,6 @@ export class EventListener {
         inputAmount: eventData.inputAmount.toString(),
         limitPrice: eventData.limitPrice.toString(),
         isBuy: eventData.isBuy,
-        minOutputPerSwap: eventData.minOutputPerSwap.toString(),
       });
 
       const parsedOrder = await this.extractLimitOrderParameters(eventData);
@@ -389,7 +386,6 @@ export class EventListener {
       inputAmount: args.inputAmount,
       limitPrice: args.limitPrice,
       isBuy: args.isBuy,
-      minOutputPerSwap: args.minOutputPerSwap,
     };
   }
 
@@ -484,7 +480,6 @@ export class EventListener {
       inputAmount: eventData.inputAmount.toString(),
       limitPrice: eventData.limitPrice.toString(),
       isBuy: eventData.isBuy,
-      minOutputPerSwap: eventData.minOutputPerSwap.toString(),
       status: "active",
       createdAt: new Date(),
     };

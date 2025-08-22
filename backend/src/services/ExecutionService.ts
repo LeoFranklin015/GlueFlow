@@ -379,7 +379,6 @@ export class ExecutionService {
         installmentsLeft: Number(order[5]),
         intervalSeconds: Number(order[6]),
         nextExecutionTime: new Date(nextExecutionTime * 1000).toISOString(),
-        minOutputPerSwap: order[8].toString(),
         outputReceiver: order[9],
         currentTime: new Date(currentTime * 1000).toISOString(),
         timeUntilExecution,

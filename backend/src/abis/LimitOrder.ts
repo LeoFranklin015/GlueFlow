@@ -1,17 +1,6 @@
 export const LIMIT_ORDER_ABI = [
   {
-    inputs: [
-      {
-        internalType: "address",
-        name: "_treasury",
-        type: "address",
-      },
-      {
-        internalType: "address",
-        name: "_initialRouter",
-        type: "address",
-      },
-    ],
+    inputs: [],
     stateMutability: "nonpayable",
     type: "constructor",
   },
@@ -106,12 +95,6 @@ export const LIMIT_ORDER_ABI = [
         name: "isBuy",
         type: "bool",
       },
-      {
-        indexed: false,
-        internalType: "uint256",
-        name: "minOutputPerSwap",
-        type: "uint256",
-      },
     ],
     name: "LimitOrderCreated",
     type: "event",
@@ -130,12 +113,6 @@ export const LIMIT_ORDER_ABI = [
         internalType: "address",
         name: "keeper",
         type: "address",
-      },
-      {
-        indexed: false,
-        internalType: "uint256",
-        name: "outputAmount",
-        type: "uint256",
       },
       {
         indexed: false,
@@ -249,32 +226,6 @@ export const LIMIT_ORDER_ABI = [
     type: "event",
   },
   {
-    inputs: [],
-    name: "MAX_FEE_BPS",
-    outputs: [
-      {
-        internalType: "uint256",
-        name: "",
-        type: "uint256",
-      },
-    ],
-    stateMutability: "view",
-    type: "function",
-  },
-  {
-    inputs: [
-      {
-        internalType: "address",
-        name: "_router",
-        type: "address",
-      },
-    ],
-    name: "addRouter",
-    outputs: [],
-    stateMutability: "nonpayable",
-    type: "function",
-  },
-  {
     inputs: [
       {
         internalType: "uint256",
@@ -317,11 +268,6 @@ export const LIMIT_ORDER_ABI = [
       {
         internalType: "uint256",
         name: "_expiryBlock",
-        type: "uint256",
-      },
-      {
-        internalType: "uint256",
-        name: "_minOutputPerSwap",
         type: "uint256",
       },
     ],
@@ -429,11 +375,6 @@ export const LIMIT_ORDER_ABI = [
         type: "uint256",
       },
       {
-        internalType: "uint256",
-        name: "minOutputPerSwap",
-        type: "uint256",
-      },
-      {
         internalType: "bool",
         name: "executed",
         type: "bool",
@@ -470,32 +411,6 @@ export const LIMIT_ORDER_ABI = [
   },
   {
     inputs: [],
-    name: "protocolFeeBps",
-    outputs: [
-      {
-        internalType: "uint256",
-        name: "",
-        type: "uint256",
-      },
-    ],
-    stateMutability: "view",
-    type: "function",
-  },
-  {
-    inputs: [
-      {
-        internalType: "address",
-        name: "_router",
-        type: "address",
-      },
-    ],
-    name: "removeRouter",
-    outputs: [],
-    stateMutability: "nonpayable",
-    type: "function",
-  },
-  {
-    inputs: [],
     name: "renounceOwnership",
     outputs: [],
     stateMutability: "nonpayable",
@@ -525,51 +440,6 @@ export const LIMIT_ORDER_ABI = [
     name: "transferOwnership",
     outputs: [],
     stateMutability: "nonpayable",
-    type: "function",
-  },
-  {
-    inputs: [],
-    name: "treasury",
-    outputs: [
-      {
-        internalType: "address",
-        name: "",
-        type: "address",
-      },
-    ],
-    stateMutability: "view",
-    type: "function",
-  },
-  {
-    inputs: [
-      {
-        internalType: "uint256",
-        name: "_newFeeBps",
-        type: "uint256",
-      },
-    ],
-    name: "updateProtocolFee",
-    outputs: [],
-    stateMutability: "nonpayable",
-    type: "function",
-  },
-  {
-    inputs: [
-      {
-        internalType: "address",
-        name: "",
-        type: "address",
-      },
-    ],
-    name: "whitelistedRouters",
-    outputs: [
-      {
-        internalType: "bool",
-        name: "",
-        type: "bool",
-      },
-    ],
-    stateMutability: "view",
     type: "function",
   },
   {
