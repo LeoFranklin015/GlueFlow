@@ -515,12 +515,12 @@ export class EventListener {
     outputReceiver = eventData.user; // Use user as fallback receiver
 
     try {
-      const orderDetails = await this.client.readContract({
+      const orderDetails = (await this.client.readContract({
         address: this.twapContractAddress,
         abi: TWAP_ABI,
         functionName: "getOrderInfo",
         args: [eventData.orderId],
-      }) as any[];
+      })) as any[];
 
       // The contract returns: [user, inputToken, outputToken, totalAmount, amountPerChunk, chunksLeft, totalChunks, timeWindow, startTime, endTime, nextExecutionTime, outputReceiver, isActive]
       startTime = new Date(Number(orderDetails[8]) * 1000);
