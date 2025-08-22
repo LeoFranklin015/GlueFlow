@@ -589,10 +589,17 @@ app.post(
     try {
       console.log("🚀 Manual limit order execution requested via API...");
 
-      // Start execution in background
-      executeLimitOrders().catch((error) => {
-        console.error("❌ Background limit order execution failed:", error);
-      });
+      // Start execution in background with existing database service
+      if (dbService) {
+        executeLimitOrders(dbService).catch((error) => {
+          console.error("❌ Background limit order execution failed:", error);
+        });
+      } else {
+        // Fallback to creating new connection if dbService not available
+        executeLimitOrders().catch((error) => {
+          console.error("❌ Background limit order execution failed:", error);
+        });
+      }
 
       res.json({
         message: "Limit order execution started",

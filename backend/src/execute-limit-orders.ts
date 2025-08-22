@@ -1,9 +1,9 @@
-import { DatabaseService } from "./src/services/DatabaseService";
-import { DatabaseConnection } from "./src/config/database";
-import { getBlockchainConfig } from "./src/config/blockchain";
+import { DatabaseService } from "./services/DatabaseService";
+import { DatabaseConnection } from "./config/database";
+import { getBlockchainConfig } from "./config/blockchain";
 import { createWalletClient, http, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { hyperevmMainnet } from "./src/config/chains";
+import { hyperevmMainnet } from "./config/chains";
 import "dotenv/config";
 
 const LIMIT_ORDER_ABI = [

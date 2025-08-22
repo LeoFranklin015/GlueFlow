@@ -39,18 +39,27 @@ const LIMIT_ORDER_ABI = [
   },
 ] as const;
 
-async function executeLimitOrders() {
+async function executeLimitOrders(dbService?: DatabaseService) {
+  let localDbConnection: DatabaseConnection | null = null;
+
   try {
     console.log("🚀 Starting Limit Order execution...");
 
-    // Initialize database connection
-    const dbConnection = DatabaseConnection.getInstance();
-    await dbConnection.connect();
-    console.log("✅ Database connected");
+    // Use provided database service or create a new one
+    let localDbService: DatabaseService;
 
-    // Initialize database service
-    const dbService = DatabaseService.getInstance();
-    console.log("✅ Database service initialized");
+    if (dbService) {
+      localDbService = dbService;
+      console.log("✅ Using provided database service");
+    } else {
+      // Initialize database connection only if not provided
+      localDbConnection = DatabaseConnection.getInstance();
+      await localDbConnection.connect();
+      console.log("✅ Database connected");
+
+      localDbService = DatabaseService.getInstance();
+      console.log("✅ Database service initialized");
+    }
 
     // Get blockchain config
     const config = getBlockchainConfig();
@@ -78,7 +87,7 @@ async function executeLimitOrders() {
 
     // Fetch active limit orders
     console.log("📋 Fetching active limit orders...");
-    const activeOrders = await dbService.getActiveLimitOrders();
+    const activeOrders = await localDbService.getActiveLimitOrders();
     console.log(`📊 Found ${activeOrders.length} active orders`);
 
     if (activeOrders.length === 0) {
@@ -136,7 +145,7 @@ async function executeLimitOrders() {
         console.log(`   Transaction Hash: ${hash}`);
 
         // Update order status in database
-        await dbService.markLimitOrderExecuted(
+        await localDbService.markLimitOrderExecuted(
           order.orderId,
           order.inputAmount,
           executionPrice.toString(),
@@ -157,10 +166,11 @@ async function executeLimitOrders() {
   } catch (error) {
     console.error("❌ Script failed:", error);
   } finally {
-    // Cleanup
-    const dbConnection = DatabaseConnection.getInstance();
-    await dbConnection.disconnect();
-    console.log("🔌 Database disconnected");
+    // Only cleanup if we created a local connection
+    if (localDbConnection) {
+      await localDbConnection.disconnect();
+      console.log("🔌 Local database connection disconnected");
+    }
   }
 }
 
@@ -224,9 +234,6 @@ async function fetchPrice(
     }
   }
 }
-
-// Run the script
-executeLimitOrders().catch(console.error);
 
 // Export the function for use in other modules
 export { executeLimitOrders };
