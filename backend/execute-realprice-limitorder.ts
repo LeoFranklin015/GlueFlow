@@ -1,11 +1,12 @@
 import { DatabaseService } from "./src/services/DatabaseService";
 import { DatabaseConnection } from "./src/config/database";
 import { getBlockchainConfig } from "./src/config/blockchain";
-import { createWalletClient, http, parseAbi } from "viem";
+import { createWalletClient, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { hyperevmMainnet } from "./src/config/chains";
 import { getPrice } from "./src/getPrice";
 import "dotenv/config";
+import { getQuote } from "./src/services/GlueXservice";
 
 const LIMIT_ORDER_ABI = [
   {
@@ -107,12 +108,15 @@ async function executeLimitOrders() {
         // We need to use the GlueX service to fetch the router and calldata
 
         // Mock execution data
-        const mockRouter = "0x1234567890123456789012345678901234567890"; // Random address
-        const mockCalldata = "0x"; // Empty calldata
+        const routerData = await getQuote({
+          chainID: "hyperevm",
+          inputToken: order.inputToken,
+          outputToken: order.outputToken,
+          userAddress: process.env.LIMIT_ORDER_CONTRACT_ADDRESS as `0x`,
+          outputReceiver: order.userAddress,
+          inputAmount: order.inputAmount,
+        });
 
-        console.log(`🔧 Executing with mock data:`);
-        console.log(`   Router: ${mockRouter}`);
-        console.log(`   Calldata: ${mockCalldata}`);
         console.log(`   Price: ${executionPrice}`);
 
         // Execute the limit order
@@ -122,8 +126,8 @@ async function executeLimitOrders() {
           functionName: "executeLimit",
           args: [
             BigInt(order.orderId),
-            mockRouter as `0x`,
-            mockCalldata,
+            routerData.data.result.router,
+            routerData.data.result.calldata,
             BigInt(executionPrice),
           ],
         });
@@ -173,13 +177,15 @@ async function fetchPrice(
   try {
     // Get the real price from GlueX API
     const realPrice = await getPrice(outputToken);
-
+    console.log(realPrice);
     if (realPrice === 0) {
       throw new Error(`Failed to fetch price for token ${outputToken}`);
     }
 
     const limitPriceNum = Number(limitPrice) / 1e6;
+    console.log("LimitPrice : ", limitPriceNum);
     const realPriceBigInt = Number(realPrice);
+    console.log("realPrice : ", realPriceBigInt);
 
     if (isBuy) {
       // For buy orders, price must be <= limitPrice
