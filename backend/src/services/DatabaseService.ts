@@ -1,8 +1,14 @@
 import DCAOrder, { IDCAOrder } from "../models/DCAOrder";
 import DCAExecution, { IDCAExecution } from "../models/DCAExecution";
 import LimitOrder, { ILimitOrder } from "../models/LimitOrder";
-import { ParsedDCAOrder, ParsedLimitOrder } from "./EventListener";
-import { ScheduledDCAJob } from "./Scheduler";
+import TWAPOrder, { ITWAPOrder } from "../models/TWAPOrder";
+import TWAPExecution, { ITWAPExecution } from "../models/TWAPExecution";
+import {
+  ParsedDCAOrder,
+  ParsedLimitOrder,
+  ParsedTWAPOrder,
+} from "./EventListener";
+import { ScheduledDCAJob, ScheduledTWAPJob } from "./Scheduler";
 
 export class DatabaseService {
   private static instance: DatabaseService;
@@ -95,7 +101,61 @@ export class DatabaseService {
   }
 
   /**
-   * Create execution records for scheduled jobs
+   * Save a new TWAP Order from blockchain event
+   */
+  async saveTWAPOrder(parsedOrder: ParsedTWAPOrder): Promise<ITWAPOrder> {
+    try {
+      // Create chunk array with scheduled times
+      const chunks = [];
+      const chunkInterval = parsedOrder.timeWindow / parsedOrder.totalChunks;
+
+      for (let i = 1; i <= parsedOrder.totalChunks; i++) {
+        const scheduledTime = new Date(
+          parsedOrder.nextExecutionTime.getTime() +
+            (i - 1) * chunkInterval * 1000
+        );
+        chunks.push({
+          chunkNumber: i,
+          scheduledTime,
+          status: "pending",
+        });
+      }
+
+      const twapOrder = new TWAPOrder({
+        orderId: parsedOrder.orderId,
+        userAddress: parsedOrder.userAddress,
+        inputToken: parsedOrder.inputToken,
+        outputToken: parsedOrder.outputToken,
+        totalAmount: parsedOrder.totalAmount,
+        amountPerChunk: parsedOrder.amountPerChunk,
+        chunksLeft: parsedOrder.chunksLeft,
+        totalChunks: parsedOrder.totalChunks,
+        timeWindow: parsedOrder.timeWindow,
+        startTime: parsedOrder.startTime,
+        endTime: parsedOrder.endTime,
+        nextExecutionTime: parsedOrder.nextExecutionTime,
+        outputReceiver: parsedOrder.outputReceiver,
+        status: parsedOrder.status,
+        chunks,
+        completedChunks: 0,
+      });
+
+      const savedOrder = await twapOrder.save();
+      console.log(
+        `💾 Saved TWAP Order: ${savedOrder.orderId} (${chunks.length} chunks)`
+      );
+      return savedOrder;
+    } catch (error) {
+      console.error(
+        `❌ Failed to save TWAP order ${parsedOrder.orderId}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Create execution records for scheduled DCA jobs
    */
   async createExecutionRecords(
     orderId: string,
@@ -118,12 +178,49 @@ export class DatabaseService {
 
       const savedExecutions = await DCAExecution.insertMany(executions);
       console.log(
-        `💾 Created ${savedExecutions.length} execution records for Order: ${orderId}`
+        `💾 Created ${savedExecutions.length} DCA execution records for Order: ${orderId}`
       );
       return savedExecutions;
     } catch (error) {
       console.error(
-        `❌ Failed to create execution records for order ${orderId}:`,
+        `❌ Failed to create DCA execution records for order ${orderId}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Create execution records for scheduled TWAP jobs
+   */
+  async createTWAPExecutionRecords(
+    orderId: string,
+    jobs: ScheduledTWAPJob[]
+  ): Promise<ITWAPExecution[]> {
+    try {
+      const executions = jobs.map((job) => ({
+        orderId: job.orderId,
+        jobId: job.jobId,
+        userAddress: job.userAddress,
+        chunkNumber: job.chunkNumber,
+        totalChunks: job.totalChunks,
+        amountPerChunk: job.amountPerChunk,
+        inputToken: job.inputToken,
+        outputToken: job.outputToken,
+        scheduledTime: job.nextExecutionTime,
+        status: "pending" as const,
+        retryCount: 0,
+        createdAt: new Date(),
+      }));
+
+      const savedExecutions = await TWAPExecution.insertMany(executions);
+      console.log(
+        `💾 Created ${savedExecutions.length} TWAP execution records for Order: ${orderId}`
+      );
+      return savedExecutions;
+    } catch (error) {
+      console.error(
+        `❌ Failed to create TWAP execution records for order ${orderId}:`,
         error
       );
       throw error;
@@ -277,6 +374,152 @@ export class DatabaseService {
   }
 
   /**
+   * Update TWAP execution status when job starts
+   */
+  async updateTWAPExecutionStart(jobId: string): Promise<void> {
+    try {
+      // Update TWAPExecution record
+      await TWAPExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "executing",
+          executedAt: new Date(),
+        }
+      );
+
+      // Update chunk status in TWAPOrder
+      const execution = await TWAPExecution.findOne({ jobId });
+      if (execution) {
+        await TWAPOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "chunks.chunkNumber": execution.chunkNumber,
+          },
+          {
+            $set: {
+              "chunks.$.status": "executing",
+              "chunks.$.executedAt": new Date(),
+            },
+          }
+        );
+      }
+
+      console.log(`📝 Updated TWAP execution start: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update TWAP execution start for job ${jobId}:`,
+        error
+      );
+    }
+  }
+
+  /**
+   * Update TWAP execution status when job completes successfully
+   */
+  async updateTWAPExecutionSuccess(
+    jobId: string,
+    transactionHash?: string,
+    gasUsed?: string
+  ): Promise<void> {
+    try {
+      const completedAt = new Date();
+
+      // Update TWAPExecution record
+      await TWAPExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "completed",
+          completedAt,
+          transactionHash,
+          gasUsed,
+        }
+      );
+
+      // Update chunk status in TWAPOrder and check if order is complete
+      const execution = await TWAPExecution.findOne({ jobId });
+      if (execution) {
+        // Update the specific chunk
+        await TWAPOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "chunks.chunkNumber": execution.chunkNumber,
+          },
+          {
+            $set: {
+              "chunks.$.status": "completed",
+              "chunks.$.completedAt": completedAt,
+              "chunks.$.transactionHash": transactionHash,
+              "chunks.$.gasUsed": gasUsed,
+            },
+            $inc: { completedChunks: 1 },
+          }
+        );
+
+        // Check if all chunks are completed
+        await this.checkAndUpdateTWAPOrderCompletion(execution.orderId);
+      }
+
+      console.log(`✅ Updated TWAP execution success: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update TWAP execution success for job ${jobId}:`,
+        error
+      );
+    }
+  }
+
+  /**
+   * Update TWAP execution status when job fails
+   */
+  async updateTWAPExecutionFailure(
+    jobId: string,
+    errorMessage: string
+  ): Promise<void> {
+    try {
+      const completedAt = new Date();
+
+      // Update TWAPExecution record
+      await TWAPExecution.findOneAndUpdate(
+        { jobId },
+        {
+          status: "failed",
+          completedAt,
+          errorMessage,
+          $inc: { retryCount: 1 },
+        }
+      );
+
+      // Update chunk status in TWAPOrder
+      const execution = await TWAPExecution.findOne({ jobId });
+      if (execution) {
+        await TWAPOrder.findOneAndUpdate(
+          {
+            orderId: execution.orderId,
+            "chunks.chunkNumber": execution.chunkNumber,
+          },
+          {
+            $set: {
+              "chunks.$.status": "failed",
+              "chunks.$.completedAt": completedAt,
+              "chunks.$.errorMessage": errorMessage,
+            },
+          }
+        );
+
+        // Check if we should mark the entire order as failed
+        await this.checkAndUpdateTWAPOrderCompletion(execution.orderId);
+      }
+
+      console.log(`❌ Updated TWAP execution failure: ${jobId}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update TWAP execution failure for job ${jobId}:`,
+        error
+      );
+    }
+  }
+
+  /**
    * Get DCA orders for a user
    */
   async getUserDCAOrders(
@@ -346,6 +589,12 @@ export class DatabaseService {
     totalExecutions: number;
     successfulExecutions: number;
     failedExecutions: number;
+    totalTWAPOrders: number;
+    activeTWAPOrders: number;
+    completedTWAPOrders: number;
+    totalTWAPExecutions: number;
+    successfulTWAPExecutions: number;
+    failedTWAPExecutions: number;
   }> {
     try {
       const [
@@ -355,6 +604,12 @@ export class DatabaseService {
         totalExecutions,
         successfulExecutions,
         failedExecutions,
+        totalTWAPOrders,
+        activeTWAPOrders,
+        completedTWAPOrders,
+        totalTWAPExecutions,
+        successfulTWAPExecutions,
+        failedTWAPExecutions,
       ] = await Promise.all([
         DCAOrder.countDocuments(),
         DCAOrder.countDocuments({ status: "active" }),
@@ -362,6 +617,12 @@ export class DatabaseService {
         DCAExecution.countDocuments(),
         DCAExecution.countDocuments({ status: "completed" }),
         DCAExecution.countDocuments({ status: "failed" }),
+        TWAPOrder.countDocuments(),
+        TWAPOrder.countDocuments({ status: "active" }),
+        TWAPOrder.countDocuments({ status: "completed" }),
+        TWAPExecution.countDocuments(),
+        TWAPExecution.countDocuments({ status: "completed" }),
+        TWAPExecution.countDocuments({ status: "failed" }),
       ]);
 
       return {
@@ -371,6 +632,12 @@ export class DatabaseService {
         totalExecutions,
         successfulExecutions,
         failedExecutions,
+        totalTWAPOrders,
+        activeTWAPOrders,
+        completedTWAPOrders,
+        totalTWAPExecutions,
+        successfulTWAPExecutions,
+        failedTWAPExecutions,
       };
     } catch (error) {
       console.error("❌ Failed to get dashboard stats:", error);
@@ -447,6 +714,61 @@ export class DatabaseService {
   }
 
   /**
+   * Check if all chunks are completed and update TWAP order status accordingly
+   */
+  private async checkAndUpdateTWAPOrderCompletion(
+    orderId: string
+  ): Promise<void> {
+    try {
+      const order = await TWAPOrder.findOne({ orderId });
+      if (!order) return;
+
+      const completedChunks = order.chunks.filter(
+        (chunk) => chunk.status === "completed"
+      ).length;
+      const failedChunks = order.chunks.filter(
+        (chunk) => chunk.status === "failed"
+      ).length;
+      const totalChunks = order.totalChunks;
+
+      let newStatus = order.status;
+
+      if (completedChunks === totalChunks) {
+        // All chunks completed successfully
+        newStatus = "completed";
+        console.log(
+          `🎉 TWAP Order ${orderId} completed - all ${totalChunks} chunks done`
+        );
+      } else if (
+        failedChunks > 0 &&
+        completedChunks + failedChunks === totalChunks
+      ) {
+        // Some chunks failed, but all are processed
+        newStatus = "failed";
+        console.log(
+          `❌ TWAP Order ${orderId} failed - ${failedChunks} chunks failed`
+        );
+      }
+
+      if (newStatus !== order.status) {
+        await TWAPOrder.findOneAndUpdate(
+          { orderId },
+          {
+            status: newStatus,
+            chunksLeft: totalChunks - completedChunks,
+          }
+        );
+        console.log(`📝 Updated TWAP Order ${orderId} status to: ${newStatus}`);
+      }
+    } catch (error) {
+      console.error(
+        `❌ Failed to check TWAP order completion for ${orderId}:`,
+        error
+      );
+    }
+  }
+
+  /**
    * Get installment details for a specific order
    */
   async getOrderInstallments(orderId: string): Promise<{
@@ -489,16 +811,27 @@ export class DatabaseService {
   async getRecentActivity(limit: number = 20): Promise<{
     recentOrders: IDCAOrder[];
     recentExecutions: IDCAExecution[];
+    recentTWAPOrders: ITWAPOrder[];
+    recentTWAPExecutions: ITWAPExecution[];
   }> {
     try {
-      const [recentOrders, recentExecutions] = await Promise.all([
+      const [
+        recentOrders,
+        recentExecutions,
+        recentTWAPOrders,
+        recentTWAPExecutions,
+      ] = await Promise.all([
         DCAOrder.find().sort({ createdAt: -1 }).limit(limit),
         DCAExecution.find().sort({ createdAt: -1 }).limit(limit),
+        TWAPOrder.find().sort({ createdAt: -1 }).limit(limit),
+        TWAPExecution.find().sort({ createdAt: -1 }).limit(limit),
       ]);
 
       return {
         recentOrders,
         recentExecutions,
+        recentTWAPOrders,
+        recentTWAPExecutions,
       };
     } catch (error) {
       console.error("❌ Failed to get recent activity:", error);
@@ -627,5 +960,127 @@ export class DatabaseService {
   async getActiveLimitOrders(): Promise<any[]> {
     const data = await LimitOrder.find({ status: "active" });
     return data;
+  }
+
+  /**
+   * Get TWAP Order by ID
+   */
+  async getTWAPOrder(orderId: string): Promise<ITWAPOrder | null> {
+    try {
+      const order = await TWAPOrder.findOne({ orderId });
+      return order;
+    } catch (error) {
+      console.error(`❌ Failed to get TWAP Order ${orderId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get TWAP orders for a specific user
+   */
+  async getUserTWAPOrders(
+    userAddress: string,
+    status?: string
+  ): Promise<ITWAPOrder[]> {
+    try {
+      const query: any = { userAddress };
+      if (status) {
+        query.status = status;
+      }
+
+      const orders = await TWAPOrder.find(query).sort({ createdAt: -1 });
+      return orders;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get TWAP orders for user ${userAddress}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Get TWAP order statistics
+   */
+  async getTWAPOrderStats(): Promise<{
+    totalOrders: number;
+    activeOrders: number;
+    completedOrders: number;
+    failedOrders: number;
+    totalExecutions: number;
+    successfulExecutions: number;
+    failedExecutions: number;
+  }> {
+    try {
+      const [
+        totalOrders,
+        activeOrders,
+        completedOrders,
+        failedOrders,
+        totalExecutions,
+        successfulExecutions,
+        failedExecutions,
+      ] = await Promise.all([
+        TWAPOrder.countDocuments(),
+        TWAPOrder.countDocuments({ status: "active" }),
+        TWAPOrder.countDocuments({ status: "completed" }),
+        TWAPOrder.countDocuments({ status: "failed" }),
+        TWAPExecution.countDocuments(),
+        TWAPExecution.countDocuments({ status: "completed" }),
+        TWAPExecution.countDocuments({ status: "failed" }),
+      ]);
+
+      return {
+        totalOrders,
+        activeOrders,
+        completedOrders,
+        failedOrders,
+        totalExecutions,
+        successfulExecutions,
+        failedExecutions,
+      };
+    } catch (error) {
+      console.error("❌ Failed to get TWAP Order stats:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get TWAP executions for a specific order
+   */
+  async getTWAPOrderExecutions(orderId: string): Promise<ITWAPExecution[]> {
+    try {
+      const executions = await TWAPExecution.find({ orderId }).sort({
+        chunkNumber: 1,
+      });
+      return executions;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get TWAP executions for order ${orderId}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Get TWAP executions for a specific user
+   */
+  async getUserTWAPExecutions(
+    userAddress: string,
+    limit: number = 50
+  ): Promise<ITWAPExecution[]> {
+    try {
+      const executions = await TWAPExecution.find({ userAddress })
+        .sort({ createdAt: -1 })
+        .limit(limit);
+      return executions;
+    } catch (error) {
+      console.error(
+        `❌ Failed to get TWAP executions for user ${userAddress}:`,
+        error
+      );
+      throw error;
+    }
   }
 }

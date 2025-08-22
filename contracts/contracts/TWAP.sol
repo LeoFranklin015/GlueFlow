@@ -131,21 +131,21 @@ contract TWAPEngine is ReentrancyGuard, Ownable {
         require(block.timestamp >= order.nextExecutionTime, "Too early");
         require(order.totalAmount >= order.amountPerChunk, "Insufficient funds");
 
-        // if (order.inputToken != address(0x2222222222222222222222222222222222222222)) {
-        //     require(IERC20(order.inputToken).approve(_gluexRouter, order.amountPerChunk), "Approval failed");
-        // }
+        if (order.inputToken != address(0x2222222222222222222222222222222222222222)) {
+            require(IERC20(order.inputToken).approve(_gluexRouter, order.amountPerChunk), "Approval failed");
+        }
 
-        // (bool ok, bytes memory ret) = _gluexRouter.call{
-        //     value: (order.inputToken == address(0x2222222222222222222222222222222222222222) ? order.amountPerChunk : 0)
-        // }(_gluexCalldata);
+        (bool ok, bytes memory ret) = _gluexRouter.call{
+            value: (order.inputToken == address(0x2222222222222222222222222222222222222222) ? order.amountPerChunk : 0)
+        }(_gluexCalldata);
 
-        // if (!ok) {
-        //     if (ret.length > 0) {
-        //         // bubble router's custom error / panic
-        //         assembly { revert(add(ret, 32), mload(ret)) }
-        //     }
-        //     revert("Router call failed");
-        // }
+        if (!ok) {
+            if (ret.length > 0) {
+                // bubble router's custom error / panic
+                assembly { revert(add(ret, 32), mload(ret)) }
+            }
+            revert("Router call failed");
+        }
 
         order.totalAmount -= order.amountPerChunk;
         order.chunksLeft -= 1;

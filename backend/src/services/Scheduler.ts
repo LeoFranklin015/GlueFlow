@@ -16,8 +16,27 @@ export interface ScheduledDCAJob {
   createdAt: Date;
 }
 
-// Interface for job execution callback
-export type ExecutionCallback = (job: ScheduledDCAJob) => Promise<void>;
+// Interface for scheduled TWAP execution jobs
+export interface ScheduledTWAPJob {
+  jobId: string;
+  orderId: string;
+  userAddress: string;
+  inputToken: string;
+  outputToken: string;
+  amountPerChunk: string;
+  chunkNumber: number;
+  totalChunks: number;
+  timeWindow: number;
+  nextExecutionTime: Date;
+  cronExpression: string;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+// Interface for job execution callback - can handle both DCA and TWAP jobs
+export type ExecutionCallback = (
+  job: ScheduledDCAJob | ScheduledTWAPJob
+) => Promise<void>;
 
 // Union type for different task types
 type SchedulerTask =
@@ -30,7 +49,8 @@ type SchedulerTask =
 
 export class Scheduler {
   private jobs: Map<string, SchedulerTask> = new Map();
-  private scheduledJobs: Map<string, ScheduledDCAJob> = new Map();
+  private scheduledJobs: Map<string, ScheduledDCAJob | ScheduledTWAPJob> =
+    new Map();
   private executionCallback?: ExecutionCallback;
   private retryCounts: Map<string, number> = new Map(); // Track retry counts per job
 
@@ -113,6 +133,58 @@ export class Scheduler {
       `⏰ Last execution: ${new Date(
         firstExecutionTime.getTime() +
           (totalInstallments - 1) * intervalSeconds * 1000
+      ).toISOString()}`
+    );
+
+    return jobIds;
+  }
+
+  /**
+   * Schedule multiple TWAP chunks for a single order
+   * Optimized for concurrent processing without artificial delays
+   */
+  scheduleMultipleTWAPChunks(
+    orderId: string,
+    userAddress: string,
+    inputToken: string,
+    outputToken: string,
+    amountPerChunk: string,
+    totalChunks: number,
+    timeWindow: number,
+    firstExecutionTime: Date
+  ): string[] {
+    const jobIds: string[] = [];
+
+    // Calculate chunk interval
+    const chunkInterval = timeWindow / totalChunks;
+
+    // Schedule all chunks efficiently without blocking
+    for (let i = 1; i <= totalChunks; i++) {
+      // Calculate execution time relative to the first execution
+      const executionTime = new Date(
+        firstExecutionTime.getTime() + (i - 1) * chunkInterval * 1000
+      );
+
+      const jobId = this.scheduleTWAPExecution(
+        orderId,
+        userAddress,
+        inputToken,
+        outputToken,
+        amountPerChunk,
+        i,
+        totalChunks,
+        timeWindow,
+        executionTime
+      );
+
+      jobIds.push(jobId);
+    }
+
+    console.log(`📋 Scheduled ${totalChunks} chunks for TWAP Order ${orderId}`);
+    console.log(`⏰ First execution: ${firstExecutionTime.toISOString()}`);
+    console.log(
+      `⏰ Last execution: ${new Date(
+        firstExecutionTime.getTime() + (totalChunks - 1) * chunkInterval * 1000
       ).toISOString()}`
     );
 
@@ -212,6 +284,100 @@ export class Scheduler {
   }
 
   /**
+   * Schedule a TWAP execution job with optimized non-blocking approach
+   */
+  scheduleTWAPExecution(
+    orderId: string,
+    userAddress: string,
+    inputToken: string,
+    outputToken: string,
+    amountPerChunk: string,
+    chunkNumber: number,
+    totalChunks: number,
+    timeWindow: number,
+    executionTime: Date
+  ): string {
+    const jobId = `twap_${orderId}_${chunkNumber}`;
+
+    const scheduledJob: ScheduledTWAPJob = {
+      jobId,
+      orderId,
+      userAddress,
+      inputToken,
+      outputToken,
+      amountPerChunk,
+      chunkNumber,
+      totalChunks,
+      timeWindow,
+      nextExecutionTime: executionTime,
+      cronExpression: "",
+      isActive: true,
+      createdAt: new Date(),
+    };
+
+    try {
+      // Calculate delay until execution time
+      const now = new Date();
+      const delay = executionTime.getTime() - now.getTime();
+
+      if (delay <= 0) {
+        // Execute immediately if time has passed - use setImmediate for non-blocking
+        setImmediate(async () => {
+          await this.executeJob(scheduledJob);
+        });
+        scheduledJob.cronExpression = "immediate";
+      } else if (delay < 60000) {
+        // Use setTimeout for delays less than 1 minute (more precise and non-blocking)
+        const timeoutId = setTimeout(async () => {
+          await this.executeJob(scheduledJob);
+        }, delay);
+
+        // Store timeout ID in a way that can be cancelled
+        this.jobs.set(jobId, {
+          stop: () => clearTimeout(timeoutId),
+          start: () => {}, // No-op for setTimeout
+          destroy: () => clearTimeout(timeoutId),
+        });
+        scheduledJob.cronExpression = `setTimeout:${delay}ms`;
+      } else {
+        // Use cron for longer delays (more than 1 minute) - non-blocking
+        const cronExpression = this.dateToCronExpression(executionTime);
+
+        // Create cron job asynchronously to avoid blocking
+        setImmediate(() => {
+          const task = cron.schedule(
+            cronExpression,
+            async () => {
+              await this.executeJob(scheduledJob);
+            },
+            {
+              scheduled: false,
+              timezone: "UTC",
+            }
+          );
+
+          this.jobs.set(jobId, task);
+          task.start();
+        });
+
+        scheduledJob.cronExpression = cronExpression;
+      }
+
+      // Store the scheduled job
+      this.scheduledJobs.set(jobId, scheduledJob);
+
+      console.log(
+        `✅ Scheduled TWAP Order ${orderId} (${chunkNumber}/${totalChunks})`
+      );
+
+      return jobId;
+    } catch (error) {
+      console.error(`❌ Failed to schedule TWAP job ${jobId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
    * Cancel a scheduled job
    */
   cancelJob(jobId: string): boolean {
@@ -263,7 +429,7 @@ export class Scheduler {
   }
 
   /**
-   * Update a scheduled job's execution time
+   * Update a scheduled job's execution time (handles both DCA and TWAP jobs)
    */
   updateJobSchedule(jobId: string, newExecutionTime: Date): boolean {
     try {
@@ -277,17 +443,35 @@ export class Scheduler {
       // Cancel the existing job
       this.cancelJob(jobId);
 
-      // Create a new job with updated time
-      this.scheduleDCAExecution(
-        scheduledJob.orderId,
-        scheduledJob.userAddress,
-        scheduledJob.inputToken,
-        scheduledJob.outputToken,
-        scheduledJob.amountPerInstallment,
-        scheduledJob.installmentNumber,
-        scheduledJob.totalInstallments,
-        newExecutionTime
-      );
+      // Create a new job with updated time based on job type
+      if ("installmentNumber" in scheduledJob) {
+        // This is a DCA job
+        this.scheduleDCAExecution(
+          scheduledJob.orderId,
+          scheduledJob.userAddress,
+          scheduledJob.inputToken,
+          scheduledJob.outputToken,
+          scheduledJob.amountPerInstallment,
+          scheduledJob.installmentNumber,
+          scheduledJob.totalInstallments,
+          newExecutionTime
+        );
+      } else if ("chunkNumber" in scheduledJob) {
+        // This is a TWAP job
+        this.scheduleTWAPExecution(
+          scheduledJob.orderId,
+          scheduledJob.userAddress,
+          scheduledJob.inputToken,
+          scheduledJob.outputToken,
+          scheduledJob.amountPerChunk,
+          scheduledJob.chunkNumber,
+          scheduledJob.totalChunks,
+          scheduledJob.timeWindow,
+          newExecutionTime
+        );
+      } else {
+        throw new Error(`Unknown job type for job ${jobId}`);
+      }
 
       console.log(
         `🔄 Updated schedule for job ${jobId} to ${newExecutionTime.toISOString()}`
@@ -302,16 +486,16 @@ export class Scheduler {
   /**
    * Get all active scheduled jobs
    */
-  getActiveJobs(): ScheduledDCAJob[] {
+  getActiveJobs(): (ScheduledDCAJob | ScheduledTWAPJob)[] {
     return Array.from(this.scheduledJobs.values()).filter(
       (job) => job.isActive
     );
   }
 
   /**
-   * Get jobs for a specific DCA order
+   * Get jobs for a specific order (both DCA and TWAP)
    */
-  getOrderJobs(orderId: string): ScheduledDCAJob[] {
+  getOrderJobs(orderId: string): (ScheduledDCAJob | ScheduledTWAPJob)[] {
     return Array.from(this.scheduledJobs.values()).filter(
       (job) => job.orderId === orderId && job.isActive
     );
@@ -369,7 +553,7 @@ export class Scheduler {
   }
 
   /**
-   * Reschedule a failed job with proper timing
+   * Reschedule a failed job with proper timing (handles both DCA and TWAP jobs)
    */
   rescheduleJob(jobId: string, newExecutionTime: Date): boolean {
     try {
@@ -382,17 +566,37 @@ export class Scheduler {
       // Cancel the existing job
       this.cancelJob(jobId);
 
-      // Reschedule with new execution time
-      const newJobId = this.scheduleDCAExecution(
-        scheduledJob.orderId,
-        scheduledJob.userAddress,
-        scheduledJob.inputToken,
-        scheduledJob.outputToken,
-        scheduledJob.amountPerInstallment,
-        scheduledJob.installmentNumber,
-        scheduledJob.totalInstallments,
-        newExecutionTime
-      );
+      let newJobId: string;
+
+      // Check job type and reschedule accordingly
+      if ("installmentNumber" in scheduledJob) {
+        // This is a DCA job
+        newJobId = this.scheduleDCAExecution(
+          scheduledJob.orderId,
+          scheduledJob.userAddress,
+          scheduledJob.inputToken,
+          scheduledJob.outputToken,
+          scheduledJob.amountPerInstallment,
+          scheduledJob.installmentNumber,
+          scheduledJob.totalInstallments,
+          newExecutionTime
+        );
+      } else if ("chunkNumber" in scheduledJob) {
+        // This is a TWAP job
+        newJobId = this.scheduleTWAPExecution(
+          scheduledJob.orderId,
+          scheduledJob.userAddress,
+          scheduledJob.inputToken,
+          scheduledJob.outputToken,
+          scheduledJob.amountPerChunk,
+          scheduledJob.chunkNumber,
+          scheduledJob.totalChunks,
+          scheduledJob.timeWindow,
+          newExecutionTime
+        );
+      } else {
+        throw new Error(`Unknown job type for job ${jobId}`);
+      }
 
       console.log(
         `🔄 Rescheduled job ${jobId} -> ${newJobId} for ${newExecutionTime.toISOString()}`
@@ -405,9 +609,11 @@ export class Scheduler {
   }
 
   /**
-   * Execute a scheduled job
+   * Execute a scheduled job (handles both DCA and TWAP jobs)
    */
-  async executeJob(scheduledJob: ScheduledDCAJob): Promise<void> {
+  async executeJob(
+    scheduledJob: ScheduledDCAJob | ScheduledTWAPJob
+  ): Promise<void> {
     try {
       console.log(`🚀 Executing scheduled job: ${scheduledJob.jobId}`);
 
@@ -466,9 +672,7 @@ export class Scheduler {
             console.log(
               `✅ Job ${
                 scheduledJob.jobId
-              } rescheduled for ${newExecutionTime.toISOString()} with ${
-                backoffDelay / 1000
-              }s backoff`
+              } rescheduled for ${newExecutionTime.toISOString()}`
             );
             return;
           }

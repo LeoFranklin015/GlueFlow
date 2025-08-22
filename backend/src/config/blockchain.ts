@@ -8,6 +8,7 @@ export interface BlockchainConfig {
   chainId: number;
   dcaContractAddress: string;
   limitOrderContractAddress: string;
+  twapContractAddress: string;
 }
 
 export const getBlockchainConfig = (): BlockchainConfig => {
@@ -21,12 +22,15 @@ export const getBlockchainConfig = (): BlockchainConfig => {
   const limitOrderContractAddress =
     process.env.LIMIT_ORDER_CONTRACT_ADDRESS ||
     "0x0000000000000000000000000000000000000000"; // Placeholder - will be set after deployment
-
+  const twapContractAddress =
+    process.env.TWAP_CONTRACT_ADDRESS ||
+    "0x0000000000000000000000000000000000000000"; // Placeholder - will be set after deployment
   return {
     rpcUrl,
     chainId: 999, // HyperEVM Mainnet
     dcaContractAddress,
     limitOrderContractAddress,
+    twapContractAddress,
   };
 };
 

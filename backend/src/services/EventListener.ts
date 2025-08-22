@@ -1,6 +1,7 @@
 import { createPublicClient, http, parseAbiItem, Log, Address } from "viem";
 import { DCA_ABI } from "../abis/DCA";
 import { LIMIT_ORDER_ABI } from "../abis/LimitOrder";
+import { TWAP_ABI } from "../abis/Twap";
 import { hyperevmMainnet } from "../config/chains";
 
 // DCA Order Created event structure based on the contract
@@ -55,6 +56,36 @@ export interface ParsedLimitOrder {
   createdAt: Date;
 }
 
+// TWAP Order Created event structure based on the contract
+export interface TWAPOrderCreatedEvent {
+  orderId: bigint;
+  user: Address;
+  inputToken: Address;
+  outputToken: Address;
+  totalAmount: bigint;
+  chunks: bigint;
+  timeWindow: bigint;
+}
+
+// Parsed TWAP Order data for internal use
+export interface ParsedTWAPOrder {
+  orderId: string;
+  userAddress: string;
+  inputToken: string;
+  outputToken: string;
+  totalAmount: string;
+  amountPerChunk: string;
+  chunksLeft: number;
+  totalChunks: number;
+  timeWindow: number;
+  startTime: Date;
+  endTime: Date;
+  nextExecutionTime: Date;
+  outputReceiver: string;
+  status: "active";
+  createdAt: Date;
+}
+
 // Callback function type for handling new DCA orders
 export type DCAOrderCallback = (parsedOrder: ParsedDCAOrder) => Promise<void>;
 
@@ -63,21 +94,28 @@ export type LimitOrderCallback = (
   parsedOrder: ParsedLimitOrder
 ) => Promise<void>;
 
+// Callback function type for handling new TWAP orders
+export type TWAPOrderCallback = (parsedOrder: ParsedTWAPOrder) => Promise<void>;
+
 export class EventListener {
   private client;
   private dcaContractAddress: Address;
   private limitOrderContractAddress: Address;
+  private twapContractAddress: Address;
   private isWatching: boolean = false;
   private unwatch?: () => void;
   private dcaOrderCallback?: DCAOrderCallback;
   private limitOrderCallback?: LimitOrderCallback;
+  private twapOrderCallback?: TWAPOrderCallback;
 
   constructor(
     rpcUrl: string,
     dcaContractAddress: string,
     limitOrderContractAddress: string,
+    twapContractAddress: string,
     dcaOrderCallback?: DCAOrderCallback,
-    limitOrderCallback?: LimitOrderCallback
+    limitOrderCallback?: LimitOrderCallback,
+    twapOrderCallback?: TWAPOrderCallback
   ) {
     this.client = createPublicClient({
       chain: hyperevmMainnet,
@@ -87,6 +125,8 @@ export class EventListener {
     this.dcaOrderCallback = dcaOrderCallback;
     this.limitOrderContractAddress = limitOrderContractAddress as Address;
     this.limitOrderCallback = limitOrderCallback;
+    this.twapContractAddress = twapContractAddress as Address;
+    this.twapOrderCallback = twapOrderCallback;
   }
 
   /**
@@ -101,7 +141,8 @@ export class EventListener {
     try {
       console.log(
         `Starting to watch DCA contract events at ${this.dcaContractAddress}`,
-        `Starting to watch Limit Order contract events at ${this.limitOrderContractAddress}`
+        `Starting to watch Limit Order contract events at ${this.limitOrderContractAddress}`,
+        `Starting to watch TWAP contract events at ${this.twapContractAddress}`
       );
 
       // Define the event ABI for DCAOrderCreated
@@ -111,6 +152,10 @@ export class EventListener {
 
       const limitOrderCreatedEvent = parseAbiItem(
         "event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy, uint256 minOutputPerSwap)"
+      );
+
+      const twapOrderCreatedEvent = parseAbiItem(
+        "event TWAPOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 totalAmount, uint256 chunks, uint256 timeWindow)"
       );
 
       // Start watching for DCA events
@@ -141,10 +186,25 @@ export class EventListener {
         },
       });
 
-      // Store both unwatch functions
+      // Start watching for TWAP events
+      const twapUnwatch = this.client.watchEvent({
+        address: this.twapContractAddress,
+        event: twapOrderCreatedEvent,
+        onLogs: (logs) => {
+          logs.forEach(async (log) => {
+            await this.handleTWAPCreated(log);
+          });
+        },
+        onError: (error) => {
+          console.error("Error watching TWAP events:", error);
+        },
+      });
+
+      // Store all unwatch functions
       this.unwatch = () => {
         dcaUnwatch();
         limitOrderUnwatch();
+        twapUnwatch();
       };
 
       this.isWatching = true;
@@ -179,6 +239,13 @@ export class EventListener {
    */
   setLimitOrderCallback(callback: LimitOrderCallback): void {
     this.limitOrderCallback = callback;
+  }
+
+  /**
+   * Set the TWAP Order callback function
+   */
+  setTWAPOrderCallback(callback: TWAPOrderCallback): void {
+    this.twapOrderCallback = callback;
   }
 
   /**
@@ -246,6 +313,37 @@ export class EventListener {
     }
   }
 
+  // Handle TWAP Order
+  private async handleTWAPCreated(log: Log): Promise<void> {
+    try {
+      const eventData = this.parseTWAPEventData(log);
+      console.log("📋 New TWAP Order Created:", {
+        orderId: eventData.orderId.toString(),
+        user: eventData.user,
+        inputToken: eventData.inputToken,
+        outputToken: eventData.outputToken,
+        totalAmount: eventData.totalAmount.toString(),
+        chunks: eventData.chunks.toString(),
+        timeWindow: eventData.timeWindow.toString(),
+      });
+
+      const parsedOrder = await this.extractTWAPParameters(eventData);
+      console.log("📊 Parsed TWAP Order:", parsedOrder);
+
+      // Call the callback function to handle the new TWAP order
+      if (this.twapOrderCallback) {
+        await this.twapOrderCallback(parsedOrder);
+        console.log("✅ TWAP order processed by callback");
+      } else {
+        console.log(
+          "⚠️  No TWAP order callback set - order detected but not processed"
+        );
+      }
+    } catch (error) {
+      console.error("Error handling TWAP Order Created event:", error);
+    }
+  }
+
   /**
    * Parse event data from the log
    */
@@ -292,6 +390,30 @@ export class EventListener {
       limitPrice: args.limitPrice,
       isBuy: args.isBuy,
       minOutputPerSwap: args.minOutputPerSwap,
+    };
+  }
+
+  /**
+   * Parse TWAP event data from the log
+   */
+  private parseTWAPEventData(log: Log): TWAPOrderCreatedEvent {
+    // Cast log to include args property for event logs
+    const eventLog = log as Log & { args: any };
+
+    if (!eventLog.args) {
+      throw new Error("Event log has no args");
+    }
+
+    const args = eventLog.args;
+
+    return {
+      orderId: args.orderId,
+      user: args.user,
+      inputToken: args.inputToken,
+      outputToken: args.outputToken,
+      totalAmount: args.totalAmount,
+      chunks: args.chunks,
+      timeWindow: args.timeWindow,
     };
   }
 
@@ -369,6 +491,86 @@ export class EventListener {
   }
 
   /**
+   * Extract and format TWAP Order parameters for internal use
+   */
+  private async extractTWAPParameters(
+    eventData: TWAPOrderCreatedEvent
+  ): Promise<ParsedTWAPOrder> {
+    const amountPerChunk = eventData.totalAmount / eventData.chunks;
+
+    // Read the actual order details from the contract
+    let startTime: Date;
+    let endTime: Date;
+    let nextExecutionTime: Date;
+    let outputReceiver: string;
+
+    // Initialize with fallback values
+    const now = new Date();
+    startTime = now;
+    endTime = new Date(now.getTime() + Number(eventData.timeWindow) * 1000);
+    nextExecutionTime = new Date(
+      now.getTime() +
+        (Number(eventData.timeWindow) / Number(eventData.chunks)) * 1000
+    );
+    outputReceiver = eventData.user; // Use user as fallback receiver
+
+    try {
+      const orderDetails = await this.client.readContract({
+        address: this.twapContractAddress,
+        abi: TWAP_ABI,
+        functionName: "getOrderInfo",
+        args: [eventData.orderId],
+      }) as any[];
+
+      // The contract returns: [user, inputToken, outputToken, totalAmount, amountPerChunk, chunksLeft, totalChunks, timeWindow, startTime, endTime, nextExecutionTime, outputReceiver, isActive]
+      startTime = new Date(Number(orderDetails[8]) * 1000);
+      endTime = new Date(Number(orderDetails[9]) * 1000);
+      nextExecutionTime = new Date(Number(orderDetails[10]) * 1000);
+      outputReceiver = orderDetails[11];
+
+      console.log(
+        `📅 Contract details for TWAP order ${eventData.orderId}:`,
+        `startTime: ${startTime.toISOString()}`,
+        `endTime: ${endTime.toISOString()}`,
+        `nextExecutionTime: ${nextExecutionTime.toISOString()}`,
+        `outputReceiver: ${outputReceiver}`
+      );
+    } catch (error) {
+      console.error(
+        `⚠️  Failed to read order details from contract for TWAP order ${eventData.orderId}, using fallback:`,
+        error
+      );
+      // Fallback to calculated times if contract read fails
+      const now = new Date();
+      startTime = now;
+      endTime = new Date(now.getTime() + Number(eventData.timeWindow) * 1000);
+      nextExecutionTime = new Date(
+        now.getTime() +
+          (Number(eventData.timeWindow) / Number(eventData.chunks)) * 1000
+      );
+      outputReceiver = eventData.user; // Use user as fallback receiver
+    }
+
+    return {
+      orderId: eventData.orderId.toString(),
+      userAddress: eventData.user,
+      inputToken: eventData.inputToken,
+      outputToken: eventData.outputToken,
+      totalAmount: eventData.totalAmount.toString(),
+      amountPerChunk: amountPerChunk.toString(),
+      chunksLeft: Number(eventData.chunks),
+      totalChunks: Number(eventData.chunks),
+      timeWindow: Number(eventData.timeWindow),
+      startTime,
+      endTime,
+      nextExecutionTime,
+      outputReceiver,
+      status: "active",
+      createdAt: new Date(),
+    };
+  }
+
+  /**
    * Get the current watching status
    */
   isCurrentlyWatching(): boolean {
@@ -376,9 +578,17 @@ export class EventListener {
   }
 
   /**
-   * Get the contract address being watched
+   * Get the contract addresses being watched
    */
-  getContractAddress(): string {
-    return this.dcaContractAddress;
+  getContractAddresses(): {
+    dca: string;
+    limitOrder: string;
+    twap: string;
+  } {
+    return {
+      dca: this.dcaContractAddress,
+      limitOrder: this.limitOrderContractAddress,
+      twap: this.twapContractAddress,
+    };
   }
 }

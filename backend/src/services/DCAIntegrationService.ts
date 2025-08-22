@@ -1,4 +1,8 @@
-import { EventListener, ParsedDCAOrder } from "./EventListener";
+import {
+  EventListener,
+  ParsedDCAOrder,
+  ParsedTWAPOrder,
+} from "./EventListener";
 import { Scheduler } from "./Scheduler";
 import { DatabaseService } from "./DatabaseService";
 
@@ -21,7 +25,10 @@ export class DCAIntegrationService {
     // Set up the callback to handle new DCA orders
     this.eventListener.setDCAOrderCallback(this.handleNewDCAOrder.bind(this));
 
-    console.log("🔗 DCA Integration Service initialized");
+    // Set up the callback to handle new TWAP orders
+    this.eventListener.setTWAPOrderCallback(this.handleNewTWAPOrder.bind(this));
+
+    console.log("🔗 DCA & TWAP Integration Service initialized");
   }
 
   /**
@@ -33,7 +40,7 @@ export class DCAIntegrationService {
       // Check if we're already processing this specific order
       if (this.processingOrders.has(parsedOrder.orderId)) {
         console.log(
-          `⏳ Order ${parsedOrder.orderId} already being processed, skipping...`
+          `⏳ DCA Order ${parsedOrder.orderId} already being processed, skipping...`
         );
         return;
       }
@@ -42,14 +49,14 @@ export class DCAIntegrationService {
       const existingLock = this.orderProcessingLocks.get(parsedOrder.orderId);
       if (existingLock) {
         console.log(
-          `⏳ Order ${parsedOrder.orderId} has existing processing lock, waiting...`
+          `⏳ DCA Order ${parsedOrder.orderId} has existing processing lock, waiting...`
         );
         await existingLock;
         return;
       }
 
       // Create a processing promise for this order
-      const processingPromise = this.processOrder(parsedOrder);
+      const processingPromise = this.processDCAOrder(parsedOrder);
       this.orderProcessingLocks.set(parsedOrder.orderId, processingPromise);
 
       // Wait for processing to complete
@@ -68,10 +75,55 @@ export class DCAIntegrationService {
   }
 
   /**
+   * Handle a new TWAP order by scheduling all its chunks
+   * Now supports true concurrent processing of multiple orders
+   */
+  private async handleNewTWAPOrder(
+    parsedOrder: ParsedTWAPOrder
+  ): Promise<void> {
+    try {
+      // Check if we're already processing this specific order
+      if (this.processingOrders.has(parsedOrder.orderId)) {
+        console.log(
+          `⏳ TWAP Order ${parsedOrder.orderId} already being processed, skipping...`
+        );
+        return;
+      }
+
+      // Check if there's an existing processing lock for this order
+      const existingLock = this.orderProcessingLocks.get(parsedOrder.orderId);
+      if (existingLock) {
+        console.log(
+          `⏳ TWAP Order ${parsedOrder.orderId} has existing processing lock, waiting...`
+        );
+        await existingLock;
+        return;
+      }
+
+      // Create a processing promise for this order
+      const processingPromise = this.processTWAPOrder(parsedOrder);
+      this.orderProcessingLocks.set(parsedOrder.orderId, processingPromise);
+
+      // Wait for processing to complete
+      await processingPromise;
+    } catch (error) {
+      console.error(
+        `❌ Failed to process TWAP order ${parsedOrder.orderId}:`,
+        error
+      );
+      throw error;
+    } finally {
+      // Clean up processing state
+      this.processingOrders.delete(parsedOrder.orderId);
+      this.orderProcessingLocks.delete(parsedOrder.orderId);
+    }
+  }
+
+  /**
    * Process a single DCA order (called by handleNewDCAOrder)
    * Optimized for non-blocking concurrent processing
    */
-  private async processOrder(parsedOrder: ParsedDCAOrder): Promise<void> {
+  private async processDCAOrder(parsedOrder: ParsedDCAOrder): Promise<void> {
     // Mark this order as being processed
     this.processingOrders.add(parsedOrder.orderId);
 
@@ -107,7 +159,7 @@ export class DCAIntegrationService {
       // Create execution records in database (non-blocking)
       await this.dbService.createExecutionRecords(
         parsedOrder.orderId,
-        scheduledJobs
+        scheduledJobs.filter((job): job is any => "installmentNumber" in job)
       );
 
       console.log(
@@ -116,6 +168,61 @@ export class DCAIntegrationService {
     } catch (error) {
       console.error(
         `❌ Error processing DCA order ${parsedOrder.orderId}:`,
+        error
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Process a single TWAP order (called by handleNewTWAPOrder)
+   * Optimized for non-blocking concurrent processing
+   */
+  private async processTWAPOrder(parsedOrder: ParsedTWAPOrder): Promise<void> {
+    // Mark this order as being processed
+    this.processingOrders.add(parsedOrder.orderId);
+
+    console.log(`🔄 Processing TWAP Order: ${parsedOrder.orderId}`);
+
+    try {
+      // Save the TWAP order to database (non-blocking)
+      const savePromise = this.dbService.saveTWAPOrder(parsedOrder);
+
+      // Schedule all chunks immediately (non-blocking)
+      const jobIds = this.scheduler.scheduleMultipleTWAPChunks(
+        parsedOrder.orderId,
+        parsedOrder.userAddress,
+        parsedOrder.inputToken,
+        parsedOrder.outputToken,
+        parsedOrder.amountPerChunk,
+        parsedOrder.totalChunks,
+        parsedOrder.timeWindow,
+        parsedOrder.nextExecutionTime
+      );
+
+      // Wait for database save to complete
+      await savePromise;
+
+      // Get the scheduled jobs to create execution records
+      const scheduledJobs = jobIds
+        .map((jobId) => {
+          const jobs = this.scheduler.getActiveJobs();
+          return jobs.find((job) => job.jobId === jobId);
+        })
+        .filter((job) => job !== undefined);
+
+      // Create execution records in database (non-blocking)
+      await this.dbService.createTWAPExecutionRecords(
+        parsedOrder.orderId,
+        scheduledJobs.filter((job): job is any => "chunkNumber" in job)
+      );
+
+      console.log(
+        `✅ Processed TWAP Order: ${parsedOrder.orderId} (${jobIds.length} chunks)`
+      );
+    } catch (error) {
+      console.error(
+        `❌ Error processing TWAP order ${parsedOrder.orderId}:`,
         error
       );
       throw error;
@@ -177,7 +284,7 @@ export class DCAIntegrationService {
     return {
       eventListener: {
         isWatching: this.eventListener.isCurrentlyWatching(),
-        contractAddress: this.eventListener.getContractAddress(),
+        contractAddress: this.eventListener.getContractAddresses().dca,
       },
       scheduler: this.scheduler.getStats(),
       concurrentProcessing: {

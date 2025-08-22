@@ -1,9 +1,10 @@
-import { ScheduledDCAJob } from "./Scheduler";
+import { ScheduledDCAJob, ScheduledTWAPJob } from "./Scheduler";
 import { DatabaseService } from "./DatabaseService";
 import { keeperWallet } from "../config/blockchain";
 import { getQuote } from "./GlueXservice";
 import { parseAbi } from "viem";
 import { DCA_ABI } from "../abis/DCA";
+import { TWAP_ABI } from "../abis/Twap";
 import { createPublicClient, http } from "viem";
 import { hyperevmMainnet } from "../config/chains";
 
@@ -64,7 +65,16 @@ export class ExecutionService {
       const { job, resolve, reject } = this.transactionQueue.shift()!;
 
       try {
-        const result = await this.executeDCAOrderInternal(job);
+        let result;
+        if ("installmentNumber" in job) {
+          // This is a DCA job
+          result = await this.executeDCAOrderInternal(job as ScheduledDCAJob);
+        } else if ("chunkNumber" in job) {
+          // This is a TWAP job
+          result = await this.executeTWAPOrderInternal(job as ScheduledTWAPJob);
+        } else {
+          throw new Error("Unknown job type");
+        }
         resolve(result);
       } catch (error) {
         reject(error);
@@ -80,14 +90,21 @@ export class ExecutionService {
   /**
    * Execute a DCA order (public interface)
    */
-  async executeDCAOrder(job: any): Promise<any> {
+  async executeDCAOrder(job: ScheduledDCAJob): Promise<any> {
+    return this.queueTransaction(job);
+  }
+
+  /**
+   * Execute a TWAP order (public interface)
+   */
+  async executeTWAPOrder(job: ScheduledTWAPJob): Promise<any> {
     return this.queueTransaction(job);
   }
 
   /**
    * Internal execution method - let wallet handle nonces automatically
    */
-  private async executeDCAOrderInternal(job: any): Promise<any> {
+  private async executeDCAOrderInternal(job: ScheduledDCAJob): Promise<any> {
     console.log(`🚀 Executing DCA Order: ${job.orderId}`);
 
     console.log(job);
@@ -97,9 +114,9 @@ export class ExecutionService {
       await this.dbService.updateExecutionStart(job.jobId);
 
       // Check if order is ready for execution
-      const isReady = await this.isOrderReadyForExecution(job.orderId);
+      const isReady = await this.isDCAOrderReadyForExecution(job.orderId);
       if (!isReady) {
-        throw new Error("Order not ready for execution");
+        throw new Error("DCA order not ready for execution");
       }
 
       // Get quote from GlueX
@@ -116,7 +133,9 @@ export class ExecutionService {
         throw new Error("Failed to get quote from GlueX");
       }
 
-      console.log(`🔢 Order ${job.orderId}: Using automatic nonce from wallet`);
+      console.log(
+        `🔢 DCA Order ${job.orderId}: Using automatic nonce from wallet`
+      );
 
       // Execute the DCA order on-chain - let wallet handle nonce automatically
       const txhash = await keeperWallet.writeContract({
@@ -139,10 +158,17 @@ export class ExecutionService {
       });
 
       if (receipt.status === "success") {
+        // Extract gas usage from receipt
+        const gasUsed = receipt.gasUsed
+          ? receipt.gasUsed.toString()
+          : undefined;
+
         // Update execution status to completed
-        await this.dbService.updateExecutionSuccess(job.jobId, txhash);
-        console.log(`✅ Completed DCA Order: ${job.orderId}`);
-        return { success: true, txhash };
+        await this.dbService.updateExecutionSuccess(job.jobId, txhash, gasUsed);
+        console.log(
+          `✅ Completed DCA Order: ${job.orderId} - Gas used: ${gasUsed}`
+        );
+        return { success: true, txhash, gasUsed };
       } else {
         throw new Error("Transaction failed");
       }
@@ -160,9 +186,97 @@ export class ExecutionService {
   }
 
   /**
-   * Check if an order is ready for execution
+   * Internal execution method for TWAP orders
    */
-  private async isOrderReadyForExecution(orderId: string): Promise<boolean> {
+  private async executeTWAPOrderInternal(job: ScheduledTWAPJob): Promise<any> {
+    console.log(`🚀 Executing TWAP Order: ${job.orderId}`);
+
+    console.log(job);
+
+    try {
+      // Update execution status to started
+      await this.dbService.updateTWAPExecutionStart(job.jobId);
+
+      // Check if order is ready for execution
+      const isReady = await this.isTWAPOrderReadyForExecution(job.orderId);
+      if (!isReady) {
+        throw new Error("TWAP order not ready for execution");
+      }
+
+      // Get quote from GlueX
+      const routerData = await getQuote({
+        chainID: "hyperevm",
+        inputToken: job.inputToken,
+        outputToken: job.outputToken,
+        userAddress: process.env.TWAP_CONTRACT_ADDRESS as `0x`,
+        outputReceiver: job.userAddress,
+        inputAmount: job.amountPerChunk,
+      });
+
+      if (!routerData?.data?.result) {
+        throw new Error("Failed to get quote from GlueX");
+      }
+
+      console.log(
+        `🔢 TWAP Order ${job.orderId}: Using automatic nonce from wallet`
+      );
+
+      // Execute the TWAP order on-chain - let wallet handle nonce automatically
+      const txhash = await keeperWallet.writeContract({
+        address: process.env.TWAP_CONTRACT_ADDRESS as `0x`,
+        abi: TWAP_ABI,
+        args: [
+          job.orderId,
+          routerData.data.result.router,
+          routerData.data.result.calldata,
+        ],
+        functionName: "executeTWAP",
+        // No nonce specified - let wallet handle it automatically
+      });
+
+      console.log(`📝 Transaction submitted: ${txhash}`);
+
+      // Wait for transaction confirmation
+      const receipt = await this.client.waitForTransactionReceipt({
+        hash: txhash,
+      });
+
+      if (receipt.status === "success") {
+        // Extract gas usage from receipt
+        const gasUsed = receipt.gasUsed
+          ? receipt.gasUsed.toString()
+          : undefined;
+
+        // Update execution status to completed
+        await this.dbService.updateTWAPExecutionSuccess(
+          job.jobId,
+          txhash,
+          gasUsed
+        );
+        console.log(
+          `✅ Completed TWAP Order: ${job.orderId} - Gas used: ${gasUsed}`
+        );
+        return { success: true, txhash, gasUsed };
+      } else {
+        throw new Error("Transaction failed");
+      }
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown error";
+      console.error(`❌ Failed TWAP Order: ${job.orderId} - ${errorMessage}`);
+
+      // Update execution status to failed
+      await this.dbService.updateTWAPExecutionFailure(job.jobId, errorMessage);
+
+      // Re-throw the error for the scheduler to handle
+      throw error;
+    }
+  }
+
+  /**
+   * Check if a DCA order is ready for execution
+   */
+  private async isDCAOrderReadyForExecution(orderId: string): Promise<boolean> {
     try {
       const order = await this.client.readContract({
         address: process.env.DCA_CONTRACT_ADDRESS as `0x`,
@@ -178,20 +292,60 @@ export class ExecutionService {
       const nextExecutionTime = Number(order[7]);
 
       console.log(
-        `⏰ Contract nextExecutionTime: ${nextExecutionTime}, Current time: ${currentTime}`
+        `⏰ DCA Contract nextExecutionTime: ${nextExecutionTime}, Current time: ${currentTime}`
       );
 
       if (currentTime >= nextExecutionTime) {
-        console.log(`✅ Order ${orderId} is now ready for execution`);
+        console.log(`✅ DCA Order ${orderId} is now ready for execution`);
         return true;
       } else {
         console.log(
-          `⏳ Order ${orderId} not ready yet, waiting for execution time...`
+          `⏳ DCA Order ${orderId} not ready yet, waiting for execution time...`
         );
         return false;
       }
     } catch (error) {
-      console.error(`❌ Error checking order readiness: ${error}`);
+      console.error(`❌ Error checking DCA order readiness: ${error}`);
+      return false;
+    }
+  }
+
+  /**
+   * Check if a TWAP order is ready for execution
+   */
+  private async isTWAPOrderReadyForExecution(
+    orderId: string
+  ): Promise<boolean> {
+    try {
+      const order = await this.client.readContract({
+        address: process.env.TWAP_CONTRACT_ADDRESS as `0x`,
+        abi: TWAP_ABI,
+        functionName: "getOrderInfo",
+        args: [orderId],
+      });
+
+      const currentTime = Math.floor(Date.now() / 1000);
+
+      // The contract returns: [user, inputToken, outputToken, totalAmount, amountPerChunk, chunksLeft, totalChunks, timeWindow, startTime, endTime, nextExecutionTime, outputReceiver, isActive]
+      const nextExecutionTime = Number(order[10]); // nextExecutionTime is at index 10
+      const chunksLeft = Number(order[5]); // chunksLeft is at index 5
+      const isActive = order[12]; // isActive is at index 12
+
+      console.log(
+        `⏰ TWAP Contract nextExecutionTime: ${nextExecutionTime}, Current time: ${currentTime}, Chunks left: ${chunksLeft}, Is active: ${isActive}`
+      );
+
+      if (currentTime >= nextExecutionTime && chunksLeft > 0 && isActive) {
+        console.log(`✅ TWAP Order ${orderId} is now ready for execution`);
+        return true;
+      } else {
+        console.log(
+          `⏳ TWAP Order ${orderId} not ready yet, waiting for execution time...`
+        );
+        return false;
+      }
+    } catch (error) {
+      console.error(`❌ Error checking TWAP order readiness: ${error}`);
       return false;
     }
   }

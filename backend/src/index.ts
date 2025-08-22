@@ -39,6 +39,13 @@ app.get("/health", (_req: Request, res: Response) => {
     },
   };
 
+  // Get contract addresses for health check
+  const contractAddresses = eventListener?.getContractAddresses() || {
+    dca: "not set",
+    limitOrder: "not set",
+    twap: "not set",
+  };
+
   // Get execution service stats
   const executionStats = executionService?.getStats() || {
     isInitialized: false,
@@ -59,6 +66,7 @@ app.get("/health", (_req: Request, res: Response) => {
     integration: {
       initialized: dcaIntegrationService !== null,
       ...integrationStats,
+      contracts: contractAddresses,
     },
     execution: executionStats,
     database: databaseStats,
@@ -89,6 +97,11 @@ app.get("/", (_req: Request, res: Response) => {
       "user-limit-orders": "/api/limit-orders/:userAddress",
       "limit-order": "/api/limit-orders/:orderId",
       "limit-order-stats": "/api/limit-orders/stats",
+      "twap-orders": "/api/twap-orders",
+      "user-twap-orders": "/api/twap-orders/:userAddress",
+      "twap-order": "/api/twap-orders/:orderId",
+      "twap-order-stats": "/api/twap-orders/stats",
+      "twap-order-executions": "/api/twap-orders/:orderId/executions",
     },
   });
 });
@@ -567,6 +580,155 @@ app.get(
   }
 );
 
+// ===== TWAP ORDER API ENDPOINTS =====
+
+// Get all TWAP orders
+app.get(
+  "/api/twap-orders",
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      // For now, return empty array - you can implement pagination later
+      res.json({
+        message: "TWAP Orders endpoint",
+        orders: [],
+        count: 0,
+      });
+    } catch (error) {
+      console.error("Failed to get TWAP orders:", error);
+      res.status(500).json({
+        error: "Failed to get TWAP orders",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get TWAP orders for a specific user
+app.get(
+  "/api/twap-orders/:userAddress",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const { userAddress } = req.params;
+      const status = req.query.status as string;
+
+      const orders = await dbService.getUserTWAPOrders(userAddress, status);
+      res.json({
+        message: "User TWAP Orders",
+        userAddress,
+        orders,
+        count: orders.length,
+      });
+    } catch (error) {
+      console.error("Failed to get user TWAP orders:", error);
+      res.status(500).json({
+        error: "Failed to get user TWAP orders",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get specific TWAP order by ID
+app.get(
+  "/api/twap-orders/:orderId",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const { orderId } = req.params;
+      const order = await dbService.getTWAPOrder(orderId);
+
+      if (!order) {
+        res.status(404).json({ error: "TWAP Order not found" });
+        return;
+      }
+
+      res.json({
+        message: "TWAP Order details",
+        order,
+      });
+    } catch (error) {
+      console.error("Failed to get TWAP order:", error);
+      res.status(500).json({
+        error: "Failed to get TWAP order",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get TWAP order statistics
+app.get(
+  "/api/twap-orders/stats",
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const stats = await dbService.getTWAPOrderStats();
+      res.json({
+        message: "TWAP Order Statistics",
+        stats,
+      });
+    } catch (error) {
+      console.error("Failed to get TWAP order stats:", error);
+      res.status(500).json({
+        error: "Failed to get TWAP order stats",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Get TWAP order executions
+app.get(
+  "/api/twap-orders/:orderId/executions",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!dbService) {
+        res.status(500).json({ error: "Database service not initialized" });
+        return;
+      }
+
+      const { orderId } = req.params;
+      const executions = await dbService.getTWAPOrderExecutions(orderId);
+
+      if (!executions) {
+        res.status(404).json({ error: "TWAP Order not found" });
+        return;
+      }
+
+      res.json({
+        message: "TWAP Order Executions",
+        orderId,
+        executions,
+        count: executions.length,
+      });
+    } catch (error) {
+      console.error("Failed to get TWAP order executions:", error);
+      res.status(500).json({
+        error: "Failed to get TWAP order executions",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
 // Debug endpoint to check contract state
 app.get(
   "/debug/order/:orderId",
@@ -605,13 +767,22 @@ app.get(
 );
 
 // Execution callback function that delegates to ExecutionService
-async function executeDCAJob(job: ScheduledDCAJob): Promise<void> {
+async function executeJob(job: ScheduledDCAJob | any): Promise<void> {
   if (!executionService) {
     console.error("❌ ExecutionService not initialized");
     throw new Error("ExecutionService not initialized");
   }
 
-  await executionService.executeDCAOrder(job);
+  // Check job type and execute accordingly
+  if ("installmentNumber" in job) {
+    // This is a DCA job
+    await executionService.executeDCAOrder(job);
+  } else if ("chunkNumber" in job) {
+    // This is a TWAP job
+    await executionService.executeTWAPOrder(job);
+  } else {
+    throw new Error(`Unknown job type for job ${job.jobId}`);
+  }
 }
 
 // Initialize services on startup
@@ -635,7 +806,7 @@ async function initializeServices() {
     console.log("✅ ExecutionService initialized");
 
     // Initialize Scheduler
-    scheduler = new Scheduler(executeDCAJob);
+    scheduler = new Scheduler(executeJob);
     console.log("✅ Scheduler initialized");
 
     if (
@@ -652,7 +823,8 @@ async function initializeServices() {
       eventListener = new EventListener(
         config.rpcUrl,
         config.dcaContractAddress,
-        config.limitOrderContractAddress
+        config.limitOrderContractAddress,
+        config.twapContractAddress
       );
 
       // Set up LimitOrder callback to save to database
@@ -677,14 +849,15 @@ async function initializeServices() {
         scheduler
       );
       console.log(
-        "✅ DCA Integration Service initialized (contract address not set)"
+        "✅ DCA & TWAP Integration Service initialized (contract address not set)"
       );
     } else {
       // Initialize EventListener
       eventListener = new EventListener(
         config.rpcUrl,
         config.dcaContractAddress,
-        config.limitOrderContractAddress
+        config.limitOrderContractAddress,
+        config.twapContractAddress
       );
       console.log("✅ EventListener initialized");
 
@@ -710,11 +883,11 @@ async function initializeServices() {
         eventListener,
         scheduler
       );
-      console.log("✅ DCA Integration Service initialized");
+      console.log("✅ DCA & TWAP Integration Service initialized");
 
       // Start the complete automation system
       await dcaIntegrationService.startAutomation();
-      console.log("✅ DCA automation system started");
+      console.log("✅ DCA & TWAP automation system started");
     }
   } catch (error) {
     console.error("❌ Failed to initialize services:", error);
