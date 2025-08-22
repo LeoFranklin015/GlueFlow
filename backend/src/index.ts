@@ -8,6 +8,7 @@ import { ExecutionService } from "./services/ExecutionService";
 import { DatabaseService } from "./services/DatabaseService";
 import { DatabaseConnection } from "./config/database";
 import { getBlockchainConfig } from "./config/blockchain";
+import { executeLimitOrders } from "./execute-realprice-limitorder";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -97,6 +98,7 @@ app.get("/", (_req: Request, res: Response) => {
       "user-limit-orders": "/api/limit-orders/:userAddress",
       "limit-order": "/api/limit-orders/:orderId",
       "limit-order-stats": "/api/limit-orders/stats",
+      "execute-limit-orders": "/api/limit-orders/execute",
       "twap-orders": "/api/twap-orders",
       "user-twap-orders": "/api/twap-orders/:userAddress",
       "twap-order": "/api/twap-orders/:orderId",
@@ -574,6 +576,34 @@ app.get(
       console.error("Failed to get limit order stats:", error);
       res.status(500).json({
         error: "Failed to get limit order stats",
+        details: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+);
+
+// Execute limit orders endpoint
+app.post(
+  "/api/limit-orders/execute",
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      console.log("🚀 Manual limit order execution requested via API...");
+
+      // Start execution in background
+      executeLimitOrders().catch((error) => {
+        console.error("❌ Background limit order execution failed:", error);
+      });
+
+      res.json({
+        message: "Limit order execution started",
+        status: "executing",
+        timestamp: new Date().toISOString(),
+        note: "Execution is running in the background. Check logs for progress.",
+      });
+    } catch (error) {
+      console.error("Failed to start limit order execution:", error);
+      res.status(500).json({
+        error: "Failed to start limit order execution",
         details: error instanceof Error ? error.message : "Unknown error",
       });
     }

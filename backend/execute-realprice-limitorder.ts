@@ -227,3 +227,6 @@ async function fetchPrice(
 
 // Run the script
 executeLimitOrders().catch(console.error);
+
+// Export the function for use in other modules
+export { executeLimitOrders };
