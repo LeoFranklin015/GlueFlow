@@ -16,6 +16,9 @@ import { Slider } from "@/components/ui/slider";
 import { TokenList, getToken, getTokenSymbol } from "@/lib/tokenList";
 import { fetchUserDCAOrders, DCAOrder } from "@/lib/backend";
 import { useAccount } from "wagmi";
+import { client, walletClient } from "@/lib/client";
+import { DCA_ABI, DCA_ADDRESS } from "@/lib/abis/DCA";
+import { erc20Abi } from "viem";
 
 interface Token {
   symbol: string;
@@ -44,6 +47,14 @@ export default function DCAPage() {
   const [intervalUnit, setIntervalUnit] = useState<string>("Hours");
   const [dcaOrders, setDcaOrders] = useState<DCAOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [creatingDCA, setCreatingDCA] = useState(false);
+  const [tokenBalance, setTokenBalance] = useState<string>("0");
+  const [showModal, setShowModal] = useState(false);
+  const [currentStep, setCurrentStep] = useState(1);
+  const [stepStatus, setStepStatus] = useState<
+    "pending" | "loading" | "completed" | "error"
+  >("pending");
+  const [stepMessage, setStepMessage] = useState("");
   const { address } = useAccount();
 
   // Fetch DCA orders on component mount
@@ -65,15 +76,67 @@ export default function DCAPage() {
     loadDCAOrders();
   }, [address]);
 
+  // Refresh balance when address changes
+  useEffect(() => {
+    if (address && fromToken) {
+      const selectedToken = tokens.find((t) => t.symbol === fromToken);
+      if (selectedToken) {
+        const isNative =
+          selectedToken.tokenAddress ===
+          "0x2222222222222222222222222222222222222222";
+        fetchTokenBalance(selectedToken.tokenAddress, isNative);
+      }
+    }
+  }, [address, fromToken]);
+
   const amountPerPurchase =
     totalAmount && installments
       ? (
           Number.parseFloat(totalAmount) / Number.parseFloat(installments)
-        ).toFixed(2)
+        ).toFixed(6)
       : "0";
 
   const fromTokenData = tokens.find((t) => t.symbol === fromToken);
   const toTokenData = tokens.find((t) => t.symbol === toToken);
+
+  // Check if using native token (HYPE)
+  const isUsingNativeToken =
+    fromTokenData?.tokenAddress ===
+    "0x2222222222222222222222222222222222222222";
+
+  // Fetch token balance
+  const fetchTokenBalance = async (tokenAddress: string, isNative: boolean) => {
+    if (!address) return;
+
+    try {
+      if (isNative) {
+        // For native token, get ETH balance
+        const balance = await client.getBalance({
+          address: address as `0x${string}`,
+        });
+        const balanceInEth = Number(balance) / Math.pow(10, 18);
+        setTokenBalance(balanceInEth.toFixed(6));
+      } else {
+        // For ERC20 tokens, get token balance
+        console.log(tokenAddress);
+        const balance = await client.readContract({
+          address: tokenAddress as `0x${string}`,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [address as `0x${string}`],
+        });
+
+        const decimals = fromTokenData?.decimals
+          ? parseInt(fromTokenData.decimals)
+          : 18;
+        const balanceInTokens = Number(balance) / Math.pow(10, decimals);
+        setTokenBalance(balanceInTokens.toFixed(6));
+      }
+    } catch (error) {
+      console.error("Error fetching token balance:", error);
+      setTokenBalance("0");
+    }
+  };
 
   // Helper function to format time until next execution
   const formatTimeUntilNextExecution = (nextExecutionTime: string) => {
@@ -90,6 +153,187 @@ export default function DCAPage() {
       return `${hours}h ${minutes}m`;
     }
     return `${minutes}m`;
+  };
+
+  const handleCreateDCA = async () => {
+    if (!fromTokenData || !toTokenData || !address) {
+      console.error("Missing token data or address");
+      return;
+    }
+
+    // Check if user has sufficient balance
+    if (parseFloat(totalAmount) > parseFloat(tokenBalance)) {
+      console.error("Insufficient balance");
+      return;
+    }
+
+    // Open modal and start the process
+    setShowModal(true);
+    setCurrentStep(1);
+    setStepStatus("pending");
+    setStepMessage("");
+
+    // Start execution after modal opens
+    setTimeout(() => executeDCACreation(), 100);
+  };
+
+  const executeDCACreation = async () => {
+    if (!fromTokenData || !toTokenData || !address) return;
+
+    try {
+      // Get actual token addresses
+      const fromTokenAddress = fromTokenData.tokenAddress;
+      const toTokenAddress = toTokenData.tokenAddress;
+
+      // Calculate the amount with proper decimals
+      const fromTokenDecimals = parseInt(fromTokenData.decimals);
+      const totalAmountWei = BigInt(
+        Math.floor(parseFloat(totalAmount) * Math.pow(10, fromTokenDecimals))
+      );
+
+      // Check if this is a native token transaction (HYPE)
+      const isNativeToken =
+        fromTokenAddress === "0x2222222222222222222222222222222222222222";
+
+      if (!isNativeToken) {
+        // Step 1: Approve ERC20 token
+        setCurrentStep(1);
+        setStepStatus("loading");
+        setStepMessage("Approving token...");
+
+        const approveTx = await walletClient?.writeContract({
+          address: fromTokenAddress as `0x${string}`,
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [DCA_ADDRESS, totalAmountWei],
+          account: address as `0x${string}`,
+        });
+
+        setStepMessage("Waiting for approval confirmation...");
+        await client.waitForTransactionReceipt({
+          hash: approveTx as `0x${string}`,
+        });
+
+        setStepStatus("completed");
+        setStepMessage("Token approved successfully!");
+
+        // Small delay to show completion
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+
+      // Step 2: Create DCA Strategy
+      setCurrentStep(2);
+      setStepStatus("loading");
+      setStepMessage("Creating DCA strategy...");
+
+      // Calculate interval in seconds based on user selection
+      let intervalInSeconds: number;
+      switch (intervalUnit) {
+        case "Seconds":
+          intervalInSeconds = interval[0];
+          break;
+        case "Minutes":
+          intervalInSeconds = interval[0] * 60;
+          break;
+        case "Hours":
+          intervalInSeconds = interval[0] * 3600;
+          break;
+        case "Days":
+          intervalInSeconds = interval[0] * 86400; // 24 * 60 * 60
+          break;
+        case "Months":
+          intervalInSeconds = interval[0] * 2592000; // 30 * 24 * 60 * 60 (approximate)
+          break;
+        default:
+          intervalInSeconds = 3600; // fallback to 1 hour
+      }
+
+      // Prepare contract call parameters
+      const contractArgs = [
+        fromTokenAddress,
+        toTokenAddress,
+        totalAmountWei,
+        BigInt(installments),
+        BigInt(intervalInSeconds), // Use calculated interval
+        address,
+      ];
+
+      console.log(contractArgs);
+
+      // For native token transactions, add value parameter
+      if (isNativeToken) {
+        const tx = await walletClient?.writeContract({
+          address: DCA_ADDRESS,
+          abi: DCA_ABI,
+          functionName: "createDCA",
+          args: contractArgs,
+          account: address as `0x${string}`,
+          value: totalAmountWei,
+        });
+
+        setStepMessage("Waiting for strategy creation confirmation...");
+        await client.waitForTransactionReceipt({
+          hash: tx as `0x${string}`,
+        });
+      } else {
+        // For ERC20 tokens, no value needed
+        const tx = await walletClient?.writeContract({
+          address: DCA_ADDRESS,
+          abi: DCA_ABI,
+          functionName: "createDCA",
+          args: contractArgs,
+          account: address as `0x${string}`,
+        });
+
+        setStepMessage("Waiting for strategy creation confirmation...");
+        await client.waitForTransactionReceipt({
+          hash: tx as `0x${string}`,
+        });
+      }
+
+      setStepStatus("completed");
+      setStepMessage("DCA strategy created successfully!");
+
+      // Close modal after a delay
+      setTimeout(() => {
+        setShowModal(false);
+        setCurrentStep(1);
+        setStepStatus("pending");
+        setStepMessage("");
+      }, 2000);
+    } catch (error) {
+      console.error("Error creating DCA:", error);
+      setStepStatus("error");
+      setStepMessage(
+        `Error: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    try {
+      const tx = await walletClient?.writeContract({
+        address: DCA_ADDRESS,
+        abi: DCA_ABI,
+        functionName: "cancelDCA",
+        args: [orderId],
+        account: address as `0x${string}`,
+      });
+
+      setStepMessage("Waiting for cancellation confirmation...");
+      await client.waitForTransactionReceipt({
+        hash: tx as `0x${string}`,
+      });
+
+      setStepStatus("completed");
+      setStepMessage("Order cancelled successfully!");
+    } catch (error) {
+      console.error("Error cancelling order:", error);
+      setStepStatus("error");
+      setStepMessage(
+        `Error: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
+    }
   };
 
   return (
@@ -134,7 +378,25 @@ export default function DCAPage() {
                         <Label className="text-sm font-light text-white/90">
                           From Token
                         </Label>
-                        <Select value={fromToken} onValueChange={setFromToken}>
+                        <Select
+                          value={fromToken}
+                          onValueChange={(value) => {
+                            setFromToken(value);
+                            // Fetch balance for the selected token
+                            const selectedToken = tokens.find(
+                              (t) => t.symbol === value
+                            );
+                            if (selectedToken) {
+                              const isNative =
+                                selectedToken.tokenAddress ===
+                                "0x2222222222222222222222222222222222222222";
+                              fetchTokenBalance(
+                                selectedToken.tokenAddress,
+                                isNative
+                              );
+                            }
+                          }}
+                        >
                           <SelectTrigger className="h-16 text-base bg-white/5 border-white/20 text-white backdrop-blur-sm">
                             <SelectValue
                               placeholder="Select token"
@@ -208,7 +470,12 @@ export default function DCAPage() {
                         <Label className="text-sm font-light text-white/90">
                           To Token
                         </Label>
-                        <Select value={toToken} onValueChange={setToToken}>
+                        <Select
+                          value={toToken}
+                          onValueChange={(value) => {
+                            setToToken(value);
+                          }}
+                        >
                           <SelectTrigger className="h-16 text-base bg-white/5 border-white/20 text-white backdrop-blur-sm">
                             <SelectValue placeholder="Select token">
                               {toToken && toTokenData && (
@@ -282,12 +549,37 @@ export default function DCAPage() {
                         <Label className="text-sm font-light text-white/90">
                           Total Amount
                         </Label>
-                        <Input
-                          value={totalAmount}
-                          onChange={(e) => setTotalAmount(e.target.value)}
-                          className="h-12 text-base bg-white/5 border-white/20 text-white placeholder:text-white/40"
-                          placeholder="500"
-                        />
+                        <div className="flex gap-2">
+                          <Input
+                            value={totalAmount}
+                            onChange={(e) => {
+                              setTotalAmount(e.target.value);
+                            }}
+                            className="flex-1 h-12 text-base bg-white/5 border-white/20 text-white placeholder:text-white/40"
+                            placeholder="500"
+                          />
+                          {fromToken && (
+                            <Button
+                              type="button"
+                              onClick={() => setTotalAmount(tokenBalance)}
+                              className="h-12 px-3 bg-white/10 border border-white/20 text-white hover:bg-white/20"
+                            >
+                              Max
+                            </Button>
+                          )}
+                        </div>
+                        {fromToken && (
+                          <div className="text-xs text-white/60">
+                            Available: {tokenBalance} {fromToken}
+                            {parseFloat(totalAmount) >
+                              parseFloat(tokenBalance) &&
+                              parseFloat(totalAmount) > 0 && (
+                                <span className="text-red-400 ml-2">
+                                  ⚠️ Insufficient balance
+                                </span>
+                              )}
+                          </div>
+                        )}
                       </div>
                       <div className="space-y-3">
                         <Label className="text-sm font-light text-white/90">
@@ -295,7 +587,9 @@ export default function DCAPage() {
                         </Label>
                         <Input
                           value={installments}
-                          onChange={(e) => setInstallments(e.target.value)}
+                          onChange={(e) => {
+                            setInstallments(e.target.value);
+                          }}
                           className="h-12 text-base bg-white/5 border-white/20 text-white placeholder:text-white/40"
                           placeholder="10"
                         />
@@ -325,11 +619,11 @@ export default function DCAPage() {
                           <div className="flex-1">
                             <Input
                               value={interval[0]}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setInterval([
                                   Number.parseInt(e.target.value) || 1,
-                                ])
-                              }
+                                ]);
+                              }}
                               className="w-full h-10 text-center bg-white/5 border-white/20 text-white"
                               placeholder="1"
                             />
@@ -365,11 +659,11 @@ export default function DCAPage() {
                         <div className="flex items-center gap-2">
                           <Input
                             value={interval[0]}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setInterval([
                                 Number.parseInt(e.target.value) || 1,
-                              ])
-                            }
+                              ]);
+                            }}
                             className="w-16 h-10 text-center bg-white/5 border-white/20 text-white"
                             disabled={
                               intervalUnit === "Days" ||
@@ -425,8 +719,80 @@ export default function DCAPage() {
                     </div>
 
                     {/* Extra Settings */}
+                    {fromToken && toToken && totalAmount && installments && (
+                      <div className="p-4 bg-white/5 rounded-lg border border-white/10">
+                        <div className="text-sm text-white/80 mb-2">
+                          <strong>Transaction Summary:</strong>
+                        </div>
+                        <div className="text-xs text-white/60 space-y-1">
+                          <div>
+                            From: {fromToken} ({fromTokenData?.name})
+                          </div>
+                          <div>
+                            To: {toToken} ({toTokenData?.name})
+                          </div>
+                          <div>
+                            Total Amount: {totalAmount} {fromToken}
+                          </div>
+                          <div>Installments: {installments}</div>
+                          <div>
+                            Amount per installment: {amountPerPurchase}{" "}
+                            {fromToken}
+                          </div>
+                          <div>
+                            Interval: {interval[0]} {intervalUnit.toLowerCase()}{" "}
+                            (
+                            {(() => {
+                              let intervalInSeconds: number;
+                              switch (intervalUnit) {
+                                case "Seconds":
+                                  intervalInSeconds = interval[0];
+                                  break;
+                                case "Minutes":
+                                  intervalInSeconds = interval[0] * 60;
+                                  break;
+                                case "Hours":
+                                  intervalInSeconds = interval[0] * 3600;
+                                  break;
+                                case "Days":
+                                  intervalInSeconds = interval[0] * 86400;
+                                  break;
+                                case "Months":
+                                  intervalInSeconds = interval[0] * 2592000;
+                                  break;
+                                default:
+                                  intervalInSeconds = 3600;
+                              }
+                              return `${intervalInSeconds} seconds`;
+                            })()}
+                            )
+                          </div>
+                          {isUsingNativeToken && (
+                            <div className="text-yellow-400 font-medium">
+                              ⚠️ Native token transaction - will send{" "}
+                              {totalAmount} {fromToken} directly
+                            </div>
+                          )}
+                          {!isUsingNativeToken && (
+                            <div className="text-blue-400 font-medium">
+                              ℹ️ ERC20 transaction - requires approval first
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
-                    <Button className="w-full h-14 text-sm font-normal bg-white text-black transition-all duration-200 hover:bg-white/90">
+                    <Button
+                      className="w-full h-14 text-sm font-normal bg-white text-black transition-all duration-200 hover:bg-white/90"
+                      onClick={handleCreateDCA}
+                      disabled={
+                        !fromToken ||
+                        !toToken ||
+                        !totalAmount ||
+                        !installments ||
+                        parseFloat(totalAmount) > parseFloat(tokenBalance)
+                      }
+                    >
                       + Create DCA Strategy
                     </Button>
                   </div>
@@ -608,7 +974,12 @@ export default function DCAPage() {
 
                             <div className="flex gap-2">
                               {order.status == "active" && (
-                                <Button className="flex-1 bg-transparent border border-white/30 text-white font-normal text-xs transition-all duration-200 hover:bg-white/10 hover:border-white/50 hover:text-red-400">
+                                <Button
+                                  className="flex-1 bg-transparent border border-white/30 text-white font-normal text-xs transition-all duration-200 hover:bg-white/10 hover:border-white/50 hover:text-red-400"
+                                  onClick={() =>
+                                    handleCancelOrder(order.orderId)
+                                  }
+                                >
                                   Cancel
                                 </Button>
                               )}
@@ -624,6 +995,164 @@ export default function DCAPage() {
           </div>
         </div>
       </div>
+
+      {/* DCA Creation Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 p-8 max-w-md w-full relative">
+            {/* Close Button */}
+            <button
+              onClick={() => {
+                if (stepStatus !== "loading") {
+                  setShowModal(false);
+                  setCurrentStep(1);
+                  setStepStatus("pending");
+                  setStepMessage("");
+                }
+              }}
+              disabled={stepStatus === "loading"}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/70 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              ✕
+            </button>
+
+            <div className="text-center mb-6">
+              <h3 className="text-xl font-medium text-white mb-2">
+                Creating DCA Strategy
+              </h3>
+              <p className="text-sm text-white/70">
+                Please wait while we set up your strategy
+              </p>
+            </div>
+
+            {/* Stepper */}
+            <div className="space-y-6">
+              {/* Step 1: Token Approval (only for ERC20) */}
+              {!isUsingNativeToken && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                        currentStep === 1 && stepStatus === "loading"
+                          ? "bg-blue-500 text-white animate-pulse"
+                          : currentStep > 1 || stepStatus === "completed"
+                          ? "bg-green-500 text-white"
+                          : "bg-white/20 text-white/60"
+                      }`}
+                    >
+                      {currentStep === 1 && stepStatus === "loading" ? (
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : currentStep > 1 || stepStatus === "completed" ? (
+                        "✓"
+                      ) : (
+                        "1"
+                      )}
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-white">
+                        Approve Token
+                      </div>
+                      <div className="text-xs text-white/60">
+                        {stepStatus === "loading" && currentStep === 1
+                          ? stepMessage
+                          : stepStatus === "completed"
+                          ? "Token approved successfully"
+                          : "Allow contract to spend your tokens"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Step 2: Create Strategy */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                      currentStep === 2 && stepStatus === "loading"
+                        ? "bg-blue-500 text-white animate-pulse"
+                        : stepStatus === "completed"
+                        ? "bg-green-500 text-white"
+                        : "bg-white/20 text-white/60"
+                    }`}
+                  >
+                    {currentStep === 2 && stepStatus === "loading" ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : stepStatus === "completed" ? (
+                      "✓"
+                    ) : isUsingNativeToken ? (
+                      "1"
+                    ) : (
+                      "2"
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <div className="text-sm font-medium text-white">
+                      Create Strategy
+                    </div>
+                    <div className="text-xs text-white/60">
+                      {stepStatus === "loading" && currentStep === 2
+                        ? stepMessage
+                        : stepStatus === "completed"
+                        ? "Strategy created successfully"
+                        : "Setting up your DCA strategy"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Error State */}
+              {stepStatus === "error" && (
+                <div className="bg-red-500/20 border border-red-500/30 rounded-lg p-4">
+                  <div className="text-sm text-red-400 font-medium">
+                    ⚠️ {stepMessage}
+                  </div>
+                </div>
+              )}
+
+              {/* Success State */}
+              {stepStatus === "completed" && (
+                <div className="bg-green-500/20 border border-green-500/30 rounded-lg p-4">
+                  <div className="text-sm text-green-400 font-medium">
+                    ✅ {stepMessage}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex gap-3">
+                {stepStatus === "error" && (
+                  <Button
+                    onClick={() => {
+                      setShowModal(false);
+                      setCurrentStep(1);
+                      setStepStatus("pending");
+                      setStepMessage("");
+                    }}
+                    className="flex-1 h-12 bg-red-500 hover:bg-red-600 text-white"
+                  >
+                    Close
+                  </Button>
+                )}
+
+                {stepStatus === "completed" && (
+                  <Button
+                    onClick={() => {
+                      setShowModal(false);
+                      setCurrentStep(1);
+                      setStepStatus("pending");
+                      setStepMessage("");
+                    }}
+                    className="flex-1 h-12 bg-green-500 hover:bg-green-600 text-white"
+                  >
+                    Done
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

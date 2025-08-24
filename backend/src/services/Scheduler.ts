@@ -653,8 +653,34 @@ export class Scheduler {
         }
       }
 
+      // Handle contract timing errors more gracefully
+      if (
+        error instanceof Error &&
+        error.message.includes("not ready for execution")
+      ) {
+        console.log(
+          `⏰ Contract timing error detected, rescheduling job ${scheduledJob.jobId} with longer delay`
+        );
+
+        // Calculate new execution time (add 30 seconds buffer for contract sync)
+        const newExecutionTime = new Date(Date.now() + 30000);
+
+        if (this.rescheduleJob(scheduledJob.jobId, newExecutionTime)) {
+          console.log(
+            `✅ Job ${
+              scheduledJob.jobId
+            } rescheduled for ${newExecutionTime.toISOString()} due to contract timing`
+          );
+          return;
+        }
+      }
+
       // Handle other errors with exponential backoff
-      if (error instanceof Error && !error.message.includes("Too early")) {
+      if (
+        error instanceof Error &&
+        !error.message.includes("Too early") &&
+        !error.message.includes("not ready for execution")
+      ) {
         const retryCount = this.getRetryCount(scheduledJob.jobId);
         const maxRetries = 3;
 

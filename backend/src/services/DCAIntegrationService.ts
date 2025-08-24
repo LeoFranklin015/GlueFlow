@@ -133,6 +133,28 @@ export class DCAIntegrationService {
       // Save the DCA order to database (non-blocking)
       const savePromise = this.dbService.saveDCAOrder(parsedOrder);
 
+      // Calculate execution times based on current time + interval
+      // This ensures synchronization with the contract's timing
+      const now = new Date();
+      const firstExecutionTime = new Date(
+        now.getTime() + parsedOrder.intervalSeconds * 1000
+      );
+
+      console.log(
+        `📅 Scheduling DCA Order ${parsedOrder.orderId} with new timing approach:`
+      );
+      console.log(`   Current time: ${now.toISOString()}`);
+      console.log(`   Interval: ${parsedOrder.intervalSeconds} seconds`);
+      console.log(`   First execution: ${firstExecutionTime.toISOString()}`);
+      console.log(
+        `   Last execution: ${new Date(
+          firstExecutionTime.getTime() +
+            (parsedOrder.installmentsLeft - 1) *
+              parsedOrder.intervalSeconds *
+              1000
+        ).toISOString()}`
+      );
+
       // Schedule all installments immediately (non-blocking)
       const jobIds = this.scheduler.scheduleMultipleDCAInstallments(
         parsedOrder.orderId,
@@ -142,7 +164,7 @@ export class DCAIntegrationService {
         parsedOrder.amountPerInstallment,
         parsedOrder.installmentsLeft,
         parsedOrder.intervalSeconds,
-        parsedOrder.nextExecutionTime
+        firstExecutionTime
       );
 
       // Wait for database save to complete
@@ -188,6 +210,35 @@ export class DCAIntegrationService {
       // Save the TWAP order to database (non-blocking)
       const savePromise = this.dbService.saveTWAPOrder(parsedOrder);
 
+      // Calculate execution times based on current time + interval
+      // This ensures synchronization with the contract's timing
+      const now = new Date();
+      const firstExecutionTime = new Date(
+        now.getTime() +
+          (parsedOrder.timeWindow / parsedOrder.totalChunks) * 1000
+      );
+
+      console.log(
+        `📅 Scheduling TWAP Order ${parsedOrder.orderId} with new timing approach:`
+      );
+      console.log(`   Current time: ${now.toISOString()}`);
+      console.log(`   Time window: ${parsedOrder.timeWindow} seconds`);
+      console.log(`   Total chunks: ${parsedOrder.totalChunks}`);
+      console.log(
+        `   Chunk interval: ${
+          parsedOrder.timeWindow / parsedOrder.totalChunks
+        } seconds`
+      );
+      console.log(`   First execution: ${firstExecutionTime.toISOString()}`);
+      console.log(
+        `   Last execution: ${new Date(
+          firstExecutionTime.getTime() +
+            (parsedOrder.totalChunks - 1) *
+              (parsedOrder.timeWindow / parsedOrder.totalChunks) *
+              1000
+        ).toISOString()}`
+      );
+
       // Schedule all chunks immediately (non-blocking)
       const jobIds = this.scheduler.scheduleMultipleTWAPChunks(
         parsedOrder.orderId,
@@ -197,7 +248,7 @@ export class DCAIntegrationService {
         parsedOrder.amountPerChunk,
         parsedOrder.totalChunks,
         parsedOrder.timeWindow,
-        parsedOrder.nextExecutionTime
+        firstExecutionTime
       );
 
       // Wait for database save to complete
