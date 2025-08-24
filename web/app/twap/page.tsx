@@ -118,6 +118,8 @@ export default function TWAPPage() {
     if (unit === "Hours")
       return `${timeWindow} hour${timeWindow > 1 ? "s" : ""}`;
     if (unit === "Days") return `${timeWindow} day${timeWindow > 1 ? "s" : ""}`;
+    if (unit === "Months")
+      return `${timeWindow} month${timeWindow > 1 ? "s" : ""}`;
     return `${timeWindow} ${unit}`;
   };
 
@@ -349,20 +351,48 @@ export default function TWAPPage() {
                         Time Window
                       </Label>
                       <div className="flex items-center gap-4">
-                        <div className="flex-1">
-                          <Slider
-                            value={timeWindow}
-                            onValueChange={setTimeWindow}
-                            max={24}
-                            min={1}
-                            step={1}
-                            className="w-full"
-                          />
-                          <div className="flex justify-between text-xs text-white/60 mt-1">
-                            <span>1</span>
-                            <span>24</span>
+                        {timeWindowUnit === "Days" ||
+                        timeWindowUnit === "Months" ? (
+                          <div className="flex-1">
+                            <Input
+                              value={timeWindow[0]}
+                              onChange={(e) =>
+                                setTimeWindow([
+                                  Number.parseInt(e.target.value) || 1,
+                                ])
+                              }
+                              className="w-full h-10 text-center bg-white/5 border-white/20 text-white"
+                              placeholder="1"
+                            />
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex-1">
+                            <Slider
+                              value={timeWindow}
+                              onValueChange={setTimeWindow}
+                              max={
+                                timeWindowUnit === "Seconds"
+                                  ? 59
+                                  : timeWindowUnit === "Minutes"
+                                  ? 59
+                                  : 23
+                              }
+                              min={1}
+                              step={1}
+                              className="w-full"
+                            />
+                            <div className="flex justify-between text-xs text-white/60 mt-1">
+                              <span>1</span>
+                              <span>
+                                {timeWindowUnit === "Seconds"
+                                  ? 59
+                                  : timeWindowUnit === "Minutes"
+                                  ? 59
+                                  : 23}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2">
                           <Input
                             value={timeWindow[0]}
@@ -372,15 +402,29 @@ export default function TWAPPage() {
                               ])
                             }
                             className="w-16 h-10 text-center bg-white/5 border-white/20 text-white"
+                            disabled={
+                              timeWindowUnit === "Days" ||
+                              timeWindowUnit === "Months"
+                            }
                           />
                           <Select
                             value={timeWindowUnit}
-                            onValueChange={setTimeWindowUnit}
+                            onValueChange={(value) => {
+                              setTimeWindowUnit(value);
+                              // Reset time window to 1 when changing units
+                              setTimeWindow([1]);
+                            }}
                           >
                             <SelectTrigger className="w-24 h-10 bg-white/5 border-white/20 text-white">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="bg-black/90 backdrop-blur-sm border-white/20">
+                              <SelectItem
+                                value="Seconds"
+                                className="text-white hover:bg-white/10"
+                              >
+                                Sec
+                              </SelectItem>
                               <SelectItem
                                 value="Minutes"
                                 className="text-white hover:bg-white/10"
@@ -398,6 +442,12 @@ export default function TWAPPage() {
                                 className="text-white hover:bg-white/10"
                               >
                                 Days
+                              </SelectItem>
+                              <SelectItem
+                                value="Months"
+                                className="text-white hover:bg-white/10"
+                              >
+                                Months
                               </SelectItem>
                             </SelectContent>
                           </Select>

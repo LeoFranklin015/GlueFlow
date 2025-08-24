@@ -44,7 +44,7 @@ export default function Header() {
         className="relative flex items-center group"
         style={{ filter: "url(#gooey-filter)" }}
       >
-        <button className="absolute right-0 px-2.5 py-2 rounded-full bg-white text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 flex items-center justify-center -translate-x-10 group-hover:-translate-x-19 z-0">
+        <button className="absolute right-0 px-2.5 py-2 rounded-full bg-white text-black font-normal text-xs transition-all duration-300 hover:bg-white/90 cursor-pointer h-8 flex items-center justify-center -translate-x-35 group-hover:-translate-x-30 z-0">
           <svg
             className="w-3 h-3"
             fill="none"

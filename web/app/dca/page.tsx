@@ -320,20 +320,48 @@ export default function DCAPage() {
                         Interval Selection
                       </Label>
                       <div className="flex items-center gap-4">
-                        <div className="flex-1">
-                          <Slider
-                            value={interval}
-                            onValueChange={setInterval}
-                            max={24}
-                            min={1}
-                            step={1}
-                            className="w-full"
-                          />
-                          <div className="flex justify-between text-xs text-white/60 mt-1">
-                            <span>1</span>
-                            <span>24</span>
+                        {intervalUnit === "Days" ||
+                        intervalUnit === "Months" ? (
+                          <div className="flex-1">
+                            <Input
+                              value={interval[0]}
+                              onChange={(e) =>
+                                setInterval([
+                                  Number.parseInt(e.target.value) || 1,
+                                ])
+                              }
+                              className="w-full h-10 text-center bg-white/5 border-white/20 text-white"
+                              placeholder="1"
+                            />
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex-1">
+                            <Slider
+                              value={interval}
+                              onValueChange={setInterval}
+                              max={
+                                intervalUnit === "Seconds"
+                                  ? 59
+                                  : intervalUnit === "Minutes"
+                                  ? 59
+                                  : 23
+                              }
+                              min={1}
+                              step={1}
+                              className="w-full"
+                            />
+                            <div className="flex justify-between text-xs text-white/60 mt-1">
+                              <span>1</span>
+                              <span>
+                                {intervalUnit === "Seconds"
+                                  ? 59
+                                  : intervalUnit === "Minutes"
+                                  ? 59
+                                  : 23}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2">
                           <Input
                             value={interval[0]}
@@ -343,15 +371,29 @@ export default function DCAPage() {
                               ])
                             }
                             className="w-16 h-10 text-center bg-white/5 border-white/20 text-white"
+                            disabled={
+                              intervalUnit === "Days" ||
+                              intervalUnit === "Months"
+                            }
                           />
                           <Select
                             value={intervalUnit}
-                            onValueChange={setIntervalUnit}
+                            onValueChange={(value) => {
+                              setIntervalUnit(value);
+                              // Reset interval to 1 when changing units
+                              setInterval([1]);
+                            }}
                           >
                             <SelectTrigger className="w-24 h-10 bg-white/5 border-white/20 text-white">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="bg-black/90 backdrop-blur-sm border-white/20">
+                              <SelectItem
+                                value="Seconds"
+                                className="text-white hover:bg-white/10"
+                              >
+                                Sec
+                              </SelectItem>
                               <SelectItem
                                 value="Minutes"
                                 className="text-white hover:bg-white/10"
@@ -369,6 +411,12 @@ export default function DCAPage() {
                                 className="text-white hover:bg-white/10"
                               >
                                 Days
+                              </SelectItem>
+                              <SelectItem
+                                value="Months"
+                                className="text-white hover:bg-white/10"
+                              >
+                                Months
                               </SelectItem>
                             </SelectContent>
                           </Select>
