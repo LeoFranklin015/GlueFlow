@@ -663,11 +663,12 @@ export default function LimitOrderPage() {
                         <p className="text-sm text-white/70">
                           {orderType === "buy" ? "Buy" : "Sell"}{" "}
                           <span className="font-medium text-white">
-                            {amount} {fromToken}
+                            {toToken}
                           </span>{" "}
                           at{" "}
                           <span className="font-medium text-white">
-                            {limitPrice} {toToken}/{fromToken}
+                            ${limitPrice} USD per {toToken} using {amount}{" "}
+                            {fromToken}
                           </span>
                         </p>
                       </div>
@@ -692,7 +693,9 @@ export default function LimitOrderPage() {
                           <div>
                             Order Type: {orderType === "buy" ? "Buy" : "Sell"}
                           </div>
-                          <div>Limit Price: ${limitPrice} USD</div>
+                          <div>
+                            Limit Price: ${limitPrice} USD per {toToken}
+                          </div>
                           <div>
                             Expiry: 432,000 blocks ({formatExpiryTime(432000)})
                           </div>
@@ -951,7 +954,10 @@ export default function LimitOrderPage() {
                                     Limit Price:
                                   </span>
                                   <span className="text-white">
-                                    {Number(order.limitPrice).toFixed(6)}
+                                    {(Number(order.limitPrice) / 1e6).toFixed(
+                                      6
+                                    )}{" "}
+                                    USD
                                   </span>
                                 </div>
                                 <div className="flex justify-between text-sm">
