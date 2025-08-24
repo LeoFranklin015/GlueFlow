@@ -660,6 +660,24 @@ export class DatabaseService {
   }
 
   /**
+   * Update TWAP order status
+   */
+  async updateTWAPOrderStatus(
+    orderId: string,
+    status: "active" | "completed" | "cancelled" | "failed"
+  ): Promise<void> {
+    try {
+      await TWAPOrder.findOneAndUpdate({ orderId }, { status });
+      console.log(`📝 Updated TWAP order ${orderId} status to: ${status}`);
+    } catch (error) {
+      console.error(
+        `❌ Failed to update TWAP order status for ${orderId}:`,
+        error
+      );
+    }
+  }
+
+  /**
    * Check if all installments are completed and update order status accordingly
    */
   private async checkAndUpdateOrderCompletion(orderId: string): Promise<void> {

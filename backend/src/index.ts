@@ -846,6 +846,126 @@ async function initializeServices() {
     scheduler = new Scheduler(executeJob);
     console.log("✅ Scheduler initialized");
 
+    // Initialize EventListener
+    eventListener = new EventListener(
+      config.rpcUrl,
+      config.dcaContractAddress,
+      config.limitOrderContractAddress,
+      config.twapContractAddress
+    );
+    console.log("✅ EventListener initialized");
+
+    // Set up LimitOrder callback to save to database
+    eventListener.setLimitOrderCallback(async (parsedOrder) => {
+      try {
+        if (dbService) {
+          await dbService.saveLimitOrder(parsedOrder);
+          console.log(
+            `💾 Limit Order ${parsedOrder.orderId} saved to database`
+          );
+        }
+      } catch (error) {
+        console.error(
+          `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
+          error
+        );
+      }
+    });
+
+    // Set up cancel event callbacks
+    eventListener.setDCAOrderCancelledCallback(
+      async (orderId, user, refundAmount) => {
+        try {
+          if (scheduler) {
+            // Cancel all scheduled jobs for this order
+            const cancelledCount = scheduler.cancelOrderJobs(orderId);
+            console.log(
+              `🛑 Cancelled ${cancelledCount} scheduled jobs for DCA Order ${orderId}`
+            );
+          }
+          if (dbService) {
+            // Update order status to cancelled in database
+            await dbService.updateOrderStatus(orderId, "cancelled");
+            console.log(
+              `💾 Updated DCA Order ${orderId} status to cancelled in database`
+            );
+          }
+        } catch (error) {
+          console.error(
+            `❌ Failed to handle DCA order cancellation ${orderId}:`,
+            error
+          );
+        }
+      }
+    );
+
+    eventListener.setLimitOrderCancelledCallback(async (orderId, user) => {
+      try {
+        if (dbService) {
+          // Update order status to cancelled in database
+          await dbService.updateLimitOrderStatus(orderId, "cancelled");
+          console.log(
+            `💾 Updated Limit Order ${orderId} status to cancelled in database`
+          );
+        }
+      } catch (error) {
+        console.error(
+          `❌ Failed to handle Limit order cancellation ${orderId}:`,
+          error
+        );
+      }
+    });
+
+    eventListener.setTWAPOrderCancelledCallback(
+      async (orderId, user, refundAmount) => {
+        try {
+          if (scheduler) {
+            // Cancel all scheduled jobs for this order
+            const cancelledCount = scheduler.cancelOrderJobs(orderId);
+            console.log(
+              `🛑 Cancelled ${cancelledCount} scheduled jobs for TWAP Order ${orderId}`
+            );
+          }
+          if (dbService) {
+            // Update order status to cancelled in database
+            await dbService.updateTWAPOrderStatus(orderId, "cancelled");
+            console.log(
+              `💾 Updated TWAP Order ${orderId} status to cancelled in database`
+            );
+          }
+        } catch (error) {
+          console.error(
+            `❌ Failed to handle TWAP order cancellation ${orderId}:`,
+            error
+          );
+        }
+      }
+    );
+
+    eventListener.setTWAPOrderCompletedCallback(async (orderId, user) => {
+      try {
+        if (scheduler) {
+          // Cancel all scheduled jobs for this order
+          const cancelledCount = scheduler.cancelOrderJobs(orderId);
+          console.log(
+            `🛑 Cancelled ${cancelledCount} scheduled jobs for completed TWAP Order ${orderId}`
+          );
+        }
+        if (dbService) {
+          // Update order status to completed in database
+          await dbService.updateTWAPOrderStatus(orderId, "completed");
+          console.log(
+            `💾 Updated TWAP Order ${orderId} status to completed in database`
+          );
+        }
+      } catch (error) {
+        console.error(
+          `❌ Failed to handle TWAP order completion ${orderId}:`,
+          error
+        );
+      }
+    });
+
     if (
       config.dcaContractAddress === "0x0000000000000000000000000000000000000000"
     ) {
@@ -856,101 +976,6 @@ async function initializeServices() {
         "💡 DCA automation will be available but not started automatically."
       );
 
-      // Initialize with placeholder address for API availability
-      eventListener = new EventListener(
-        config.rpcUrl,
-        config.dcaContractAddress,
-        config.limitOrderContractAddress,
-        config.twapContractAddress
-      );
-
-      // Set up LimitOrder callback to save to database
-      eventListener.setLimitOrderCallback(async (parsedOrder) => {
-        try {
-          if (dbService) {
-            await dbService.saveLimitOrder(parsedOrder);
-            console.log(
-              `💾 Limit Order ${parsedOrder.orderId} saved to database`
-            );
-          }
-        } catch (error) {
-          console.error(
-            `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
-            error
-          );
-        }
-      });
-
-      // Set up cancel event callbacks
-      eventListener.setDCAOrderCancelledCallback(
-        async (orderId, user, refundAmount) => {
-          try {
-            if (scheduler) {
-              // Cancel all scheduled jobs for this order
-              const cancelledCount = scheduler.cancelOrderJobs(orderId);
-              console.log(
-                `🛑 Cancelled ${cancelledCount} scheduled jobs for DCA Order ${orderId}`
-              );
-            }
-            if (dbService) {
-              // Update order status to cancelled in database
-              await dbService.updateOrderStatus(orderId, "cancelled");
-              console.log(
-                `💾 Updated DCA Order ${orderId} status to cancelled in database`
-              );
-            }
-          } catch (error) {
-            console.error(
-              `❌ Failed to handle DCA order cancellation ${orderId}:`,
-              error
-            );
-          }
-        }
-      );
-
-      eventListener.setLimitOrderCancelledCallback(async (orderId, user) => {
-        try {
-          if (dbService) {
-            // Update order status to cancelled in database
-            await dbService.updateLimitOrderStatus(orderId, "cancelled");
-            console.log(
-              `💾 Updated Limit Order ${orderId} status to cancelled in database`
-            );
-          }
-        } catch (error) {
-          console.error(
-            `❌ Failed to handle Limit order cancellation ${orderId}:`,
-            error
-          );
-        }
-      });
-
-      eventListener.setTWAPOrderCancelledCallback(
-        async (orderId, user, refundAmount) => {
-          try {
-            if (scheduler) {
-              // Cancel all scheduled jobs for this order
-              const cancelledCount = scheduler.cancelOrderJobs(orderId);
-              console.log(
-                `🛑 Cancelled ${cancelledCount} scheduled jobs for TWAP Order ${orderId}`
-              );
-            }
-            if (dbService) {
-              // Update order status to cancelled in database
-              await dbService.updateOrderStatus(orderId, "cancelled");
-              console.log(
-                `💾 Updated TWAP Order ${orderId} status to cancelled in database`
-              );
-            }
-          } catch (error) {
-            console.error(
-              `❌ Failed to handle TWAP order cancellation ${orderId}:`,
-              error
-            );
-          }
-        }
-      );
-
       dcaIntegrationService = new DCAIntegrationService(
         eventListener,
         scheduler
@@ -959,102 +984,6 @@ async function initializeServices() {
         "✅ DCA & TWAP Integration Service initialized (contract address not set)"
       );
     } else {
-      // Initialize EventListener
-      eventListener = new EventListener(
-        config.rpcUrl,
-        config.dcaContractAddress,
-        config.limitOrderContractAddress,
-        config.twapContractAddress
-      );
-      console.log("✅ EventListener initialized");
-
-      // Set up LimitOrder callback to save to database
-      eventListener.setLimitOrderCallback(async (parsedOrder) => {
-        try {
-          if (dbService) {
-            await dbService.saveLimitOrder(parsedOrder);
-            console.log(
-              `💾 Limit Order ${parsedOrder.orderId} saved to database`
-            );
-          }
-        } catch (error) {
-          console.error(
-            `❌ Failed to save Limit Order ${parsedOrder.orderId}:`,
-            error
-          );
-        }
-      });
-
-      // Set up cancel event callbacks
-      eventListener.setDCAOrderCancelledCallback(
-        async (orderId, user, refundAmount) => {
-          try {
-            if (scheduler) {
-              // Cancel all scheduled jobs for this order
-              const cancelledCount = scheduler.cancelOrderJobs(orderId);
-              console.log(
-                `🛑 Cancelled ${cancelledCount} scheduled jobs for DCA Order ${orderId}`
-              );
-            }
-            if (dbService) {
-              // Update order status to cancelled in database
-              await dbService.updateOrderStatus(orderId, "cancelled");
-              console.log(
-                `💾 Updated DCA Order ${orderId} status to cancelled in database`
-              );
-            }
-          } catch (error) {
-            console.error(
-              `❌ Failed to handle DCA order cancellation ${orderId}:`,
-              error
-            );
-          }
-        }
-      );
-
-      eventListener.setLimitOrderCancelledCallback(async (orderId, user) => {
-        try {
-          if (dbService) {
-            // Update order status to cancelled in database
-            await dbService.updateLimitOrderStatus(orderId, "cancelled");
-            console.log(
-              `💾 Updated Limit Order ${orderId} status to cancelled in database`
-            );
-          }
-        } catch (error) {
-          console.error(
-            `❌ Failed to handle Limit order cancellation ${orderId}:`,
-            error
-          );
-        }
-      });
-
-      eventListener.setTWAPOrderCancelledCallback(
-        async (orderId, user, refundAmount) => {
-          try {
-            if (scheduler) {
-              // Cancel all scheduled jobs for this order
-              const cancelledCount = scheduler.cancelOrderJobs(orderId);
-              console.log(
-                `🛑 Cancelled ${cancelledCount} scheduled jobs for TWAP Order ${orderId}`
-              );
-            }
-            if (dbService) {
-              // Update order status to cancelled in database
-              await dbService.updateOrderStatus(orderId, "cancelled");
-              console.log(
-                `💾 Updated TWAP Order ${orderId} status to cancelled in database`
-              );
-            }
-          } catch (error) {
-            console.error(
-              `❌ Failed to handle TWAP order cancellation ${orderId}:`,
-              error
-            );
-          }
-        }
-      );
-
       // Initialize DCA Integration Service
       dcaIntegrationService = new DCAIntegrationService(
         eventListener,

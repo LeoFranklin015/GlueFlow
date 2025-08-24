@@ -85,6 +85,12 @@ export interface TWAPOrderCancelledEvent {
   refundAmount: bigint;
 }
 
+// TWAP Order Completed event structure
+export interface TWAPOrderCompletedEvent {
+  orderId: bigint;
+  user: Address;
+}
+
 // Parsed TWAP Order data for internal use
 export interface ParsedTWAPOrder {
   orderId: string;
@@ -104,35 +110,27 @@ export interface ParsedTWAPOrder {
   createdAt: Date;
 }
 
-// Callback function type for handling new DCA orders
-export type DCAOrderCallback = (parsedOrder: ParsedDCAOrder) => Promise<void>;
-
-// Callback function type for handling cancelled DCA orders
+// Callback function types
+export type DCAOrderCallback = (order: ParsedDCAOrder) => Promise<void>;
 export type DCAOrderCancelledCallback = (
   orderId: string,
   user: string,
   refundAmount: string
 ) => Promise<void>;
-
-// Callback function type for handling new Limit orders
-export type LimitOrderCallback = (
-  parsedOrder: ParsedLimitOrder
-) => Promise<void>;
-
-// Callback function type for handling cancelled Limit orders
+export type LimitOrderCallback = (order: ParsedLimitOrder) => Promise<void>;
 export type LimitOrderCancelledCallback = (
   orderId: string,
   user: string
 ) => Promise<void>;
-
-// Callback function type for handling new TWAP orders
-export type TWAPOrderCallback = (parsedOrder: ParsedTWAPOrder) => Promise<void>;
-
-// Callback function type for handling cancelled TWAP orders
+export type TWAPOrderCallback = (order: ParsedTWAPOrder) => Promise<void>;
 export type TWAPOrderCancelledCallback = (
   orderId: string,
   user: string,
   refundAmount: string
+) => Promise<void>;
+export type TWAPOrderCompletedCallback = (
+  orderId: string,
+  user: string
 ) => Promise<void>;
 
 export class EventListener {
@@ -148,6 +146,7 @@ export class EventListener {
   private limitOrderCancelledCallback?: LimitOrderCancelledCallback;
   private twapOrderCallback?: TWAPOrderCallback;
   private twapOrderCancelledCallback?: TWAPOrderCancelledCallback;
+  private twapOrderCompletedCallback?: TWAPOrderCompletedCallback;
 
   constructor(
     rpcUrl: string,
@@ -304,6 +303,23 @@ export class EventListener {
         },
       });
 
+      // Start watching for TWAP completed events
+      const twapCompletedEvent = parseAbiItem(
+        "event TWAPOrderCompleted(uint256 indexed orderId, address indexed user)"
+      );
+      const twapCompletedUnwatch = this.client.watchEvent({
+        address: this.twapContractAddress,
+        event: twapCompletedEvent,
+        onLogs: (logs) => {
+          logs.forEach(async (log) => {
+            await this.handleTWAPCompleted(log);
+          });
+        },
+        onError: (error) => {
+          console.error("Error watching TWAP completed events:", error);
+        },
+      });
+
       // Store all unwatch functions
       this.unwatch = () => {
         dcaUnwatch();
@@ -312,6 +328,7 @@ export class EventListener {
         limitOrderCancelledUnwatch();
         twapUnwatch();
         twapCancelledUnwatch();
+        twapCompletedUnwatch();
       };
 
       this.isWatching = true;
@@ -374,6 +391,13 @@ export class EventListener {
    */
   setTWAPOrderCancelledCallback(callback: TWAPOrderCancelledCallback): void {
     this.twapOrderCancelledCallback = callback;
+  }
+
+  /**
+   * Set the TWAP Order completed callback function
+   */
+  setTWAPOrderCompletedCallback(callback: TWAPOrderCompletedCallback): void {
+    this.twapOrderCompletedCallback = callback;
   }
 
   /**
@@ -550,6 +574,31 @@ export class EventListener {
     }
   }
 
+  // Handle TWAP Order Completed event
+  private async handleTWAPCompleted(log: Log): Promise<void> {
+    try {
+      const eventData = this.parseTWAPCompletedEventData(log);
+      console.log("📋 TWAP Order Completed:", {
+        orderId: eventData.orderId.toString(),
+        user: eventData.user,
+      });
+
+      if (this.twapOrderCompletedCallback) {
+        await this.twapOrderCompletedCallback(
+          eventData.orderId.toString(),
+          eventData.user
+        );
+        console.log("✅ TWAP order completed processed by callback");
+      } else {
+        console.log(
+          "⚠️  No TWAP order completed callback set - order completed but not processed"
+        );
+      }
+    } catch (error) {
+      console.error("Error handling TWAP Order Completed event:", error);
+    }
+  }
+
   /**
    * Parse event data from the log
    */
@@ -674,6 +723,23 @@ export class EventListener {
       orderId: args.orderId,
       user: args.user,
       refundAmount: args.refundAmount,
+    };
+  }
+
+  // Parse TWAPOrderCompleted event data
+  private parseTWAPCompletedEventData(log: Log): TWAPOrderCompletedEvent {
+    // Cast log to include args property for event logs
+    const eventLog = log as Log & { args: any };
+
+    if (!eventLog.args) {
+      throw new Error("Event log has no args");
+    }
+
+    const args = eventLog.args;
+
+    return {
+      orderId: args.orderId,
+      user: args.user,
     };
   }
 
