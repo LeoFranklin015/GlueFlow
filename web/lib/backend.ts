@@ -146,9 +146,19 @@ export const fetchUserLimitOrders = async (
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 
-    const orders = await response.json();
-    // Ensure we return an array
-    return Array.isArray(orders) ? orders : [];
+    const data = await response.json();
+    console.log("Raw limit orders response:", data);
+
+    // Extract orders from the response structure
+    if (data && data.orders && Array.isArray(data.orders)) {
+      return data.orders;
+    } else if (Array.isArray(data)) {
+      // Fallback: if response is directly an array
+      return data;
+    } else {
+      console.warn("Unexpected response format for limit orders:", data);
+      return [];
+    }
   } catch (error) {
     console.error("Failed to fetch limit orders:", error);
     return [];
