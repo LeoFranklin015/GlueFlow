@@ -15,6 +15,13 @@ export interface DCAOrderCreatedEvent {
   intervalSeconds: bigint;
 }
 
+// DCA Order Cancelled event structure
+export interface DCAOrderCancelledEvent {
+  orderId: bigint;
+  user: Address;
+  refundAmount: bigint;
+}
+
 // Parsed DCA order data for internal use
 export interface ParsedDCAOrder {
   orderId: string;
@@ -41,6 +48,12 @@ export interface LimitOrderCreatedEvent {
   isBuy: boolean;
 }
 
+// Limit Order Cancelled event structure
+export interface LimitOrderCancelledEvent {
+  orderId: bigint;
+  user: Address;
+}
+
 // Parsed Limit Order data for internal use
 export interface ParsedLimitOrder {
   orderId: string;
@@ -65,6 +78,13 @@ export interface TWAPOrderCreatedEvent {
   timeWindow: bigint;
 }
 
+// TWAP Order Cancelled event structure
+export interface TWAPOrderCancelledEvent {
+  orderId: bigint;
+  user: Address;
+  refundAmount: bigint;
+}
+
 // Parsed TWAP Order data for internal use
 export interface ParsedTWAPOrder {
   orderId: string;
@@ -87,13 +107,33 @@ export interface ParsedTWAPOrder {
 // Callback function type for handling new DCA orders
 export type DCAOrderCallback = (parsedOrder: ParsedDCAOrder) => Promise<void>;
 
+// Callback function type for handling cancelled DCA orders
+export type DCAOrderCancelledCallback = (
+  orderId: string,
+  user: string,
+  refundAmount: string
+) => Promise<void>;
+
 // Callback function type for handling new Limit orders
 export type LimitOrderCallback = (
   parsedOrder: ParsedLimitOrder
 ) => Promise<void>;
 
+// Callback function type for handling cancelled Limit orders
+export type LimitOrderCancelledCallback = (
+  orderId: string,
+  user: string
+) => Promise<void>;
+
 // Callback function type for handling new TWAP orders
 export type TWAPOrderCallback = (parsedOrder: ParsedTWAPOrder) => Promise<void>;
+
+// Callback function type for handling cancelled TWAP orders
+export type TWAPOrderCancelledCallback = (
+  orderId: string,
+  user: string,
+  refundAmount: string
+) => Promise<void>;
 
 export class EventListener {
   private client;
@@ -103,8 +143,11 @@ export class EventListener {
   private isWatching: boolean = false;
   private unwatch?: () => void;
   private dcaOrderCallback?: DCAOrderCallback;
+  private dcaOrderCancelledCallback?: DCAOrderCancelledCallback;
   private limitOrderCallback?: LimitOrderCallback;
+  private limitOrderCancelledCallback?: LimitOrderCancelledCallback;
   private twapOrderCallback?: TWAPOrderCallback;
+  private twapOrderCancelledCallback?: TWAPOrderCancelledCallback;
 
   constructor(
     rpcUrl: string,
@@ -112,8 +155,11 @@ export class EventListener {
     limitOrderContractAddress: string,
     twapContractAddress: string,
     dcaOrderCallback?: DCAOrderCallback,
+    dcaOrderCancelledCallback?: DCAOrderCancelledCallback,
     limitOrderCallback?: LimitOrderCallback,
-    twapOrderCallback?: TWAPOrderCallback
+    limitOrderCancelledCallback?: LimitOrderCancelledCallback,
+    twapOrderCallback?: TWAPOrderCallback,
+    twapOrderCancelledCallback?: TWAPOrderCancelledCallback
   ) {
     this.client = createPublicClient({
       chain: hyperevmMainnet,
@@ -121,10 +167,13 @@ export class EventListener {
     });
     this.dcaContractAddress = dcaContractAddress as Address;
     this.dcaOrderCallback = dcaOrderCallback;
+    this.dcaOrderCancelledCallback = dcaOrderCancelledCallback;
     this.limitOrderContractAddress = limitOrderContractAddress as Address;
     this.limitOrderCallback = limitOrderCallback;
+    this.limitOrderCancelledCallback = limitOrderCancelledCallback;
     this.twapContractAddress = twapContractAddress as Address;
     this.twapOrderCallback = twapOrderCallback;
+    this.twapOrderCancelledCallback = twapOrderCancelledCallback;
   }
 
   /**
@@ -148,12 +197,27 @@ export class EventListener {
         "event DCAOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 totalAmount, uint256 installments, uint256 intervalSeconds)"
       );
 
+      // Define the event ABI for DCAOrderCancelled
+      const dcaOrderCancelledEvent = parseAbiItem(
+        "event DCAOrderCancelled(uint256 indexed orderId, address indexed user, uint256 refundAmount)"
+      );
+
       const limitOrderCreatedEvent = parseAbiItem(
         "event LimitOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 inputAmount, uint256 limitPrice, bool isBuy)"
       );
 
+      // Define the event ABI for LimitOrderCancelled
+      const limitOrderCancelledEvent = parseAbiItem(
+        "event LimitOrderCancelled(uint256 indexed orderId, address indexed user)"
+      );
+
       const twapOrderCreatedEvent = parseAbiItem(
         "event TWAPOrderCreated(uint256 indexed orderId, address indexed user, address inputToken, address outputToken, uint256 totalAmount, uint256 chunks, uint256 timeWindow)"
+      );
+
+      // Define the event ABI for TWAPOrderCancelled
+      const twapOrderCancelledEvent = parseAbiItem(
+        "event TWAPOrderCancelled(uint256 indexed orderId, address indexed user, uint256 refundAmount)"
       );
 
       // Start watching for DCA events
@@ -167,6 +231,20 @@ export class EventListener {
         },
         onError: (error) => {
           console.error("Error watching DCA events:", error);
+        },
+      });
+
+      // Start watching for DCA cancelled events
+      const dcaCancelledUnwatch = this.client.watchEvent({
+        address: this.dcaContractAddress,
+        event: dcaOrderCancelledEvent,
+        onLogs: (logs) => {
+          logs.forEach(async (log) => {
+            await this.handleDCACancelled(log);
+          });
+        },
+        onError: (error) => {
+          console.error("Error watching DCA cancelled events:", error);
         },
       });
 
@@ -184,6 +262,20 @@ export class EventListener {
         },
       });
 
+      // Start watching for Limit Order cancelled events
+      const limitOrderCancelledUnwatch = this.client.watchEvent({
+        address: this.limitOrderContractAddress,
+        event: limitOrderCancelledEvent,
+        onLogs: (logs) => {
+          logs.forEach(async (log) => {
+            await this.handleLimitOrderCancelled(log);
+          });
+        },
+        onError: (error) => {
+          console.error("Error watching Limit Order cancelled events:", error);
+        },
+      });
+
       // Start watching for TWAP events
       const twapUnwatch = this.client.watchEvent({
         address: this.twapContractAddress,
@@ -198,11 +290,28 @@ export class EventListener {
         },
       });
 
+      // Start watching for TWAP cancelled events
+      const twapCancelledUnwatch = this.client.watchEvent({
+        address: this.twapContractAddress,
+        event: twapOrderCancelledEvent,
+        onLogs: (logs) => {
+          logs.forEach(async (log) => {
+            await this.handleTWAPCancelled(log);
+          });
+        },
+        onError: (error) => {
+          console.error("Error watching TWAP cancelled events:", error);
+        },
+      });
+
       // Store all unwatch functions
       this.unwatch = () => {
         dcaUnwatch();
+        dcaCancelledUnwatch();
         limitOrderUnwatch();
+        limitOrderCancelledUnwatch();
         twapUnwatch();
+        twapCancelledUnwatch();
       };
 
       this.isWatching = true;
@@ -233,6 +342,13 @@ export class EventListener {
   }
 
   /**
+   * Set the DCA order cancelled callback function
+   */
+  setDCAOrderCancelledCallback(callback: DCAOrderCancelledCallback): void {
+    this.dcaOrderCancelledCallback = callback;
+  }
+
+  /**
    * Set the Limit Order callback function
    */
   setLimitOrderCallback(callback: LimitOrderCallback): void {
@@ -240,10 +356,24 @@ export class EventListener {
   }
 
   /**
+   * Set the Limit Order cancelled callback function
+   */
+  setLimitOrderCancelledCallback(callback: LimitOrderCancelledCallback): void {
+    this.limitOrderCancelledCallback = callback;
+  }
+
+  /**
    * Set the TWAP Order callback function
    */
   setTWAPOrderCallback(callback: TWAPOrderCallback): void {
     this.twapOrderCallback = callback;
+  }
+
+  /**
+   * Set the TWAP Order cancelled callback function
+   */
+  setTWAPOrderCancelledCallback(callback: TWAPOrderCancelledCallback): void {
+    this.twapOrderCancelledCallback = callback;
   }
 
   /**
@@ -279,6 +409,33 @@ export class EventListener {
     }
   }
 
+  // Handle DCAOrderCancelled event
+  private async handleDCACancelled(log: Log): Promise<void> {
+    try {
+      const eventData = this.parseDCACancelledEventData(log);
+      console.log("📋 DCA Order Cancelled:", {
+        orderId: eventData.orderId.toString(),
+        user: eventData.user,
+        refundAmount: eventData.refundAmount.toString(),
+      });
+
+      if (this.dcaOrderCancelledCallback) {
+        await this.dcaOrderCancelledCallback(
+          eventData.orderId.toString(),
+          eventData.user,
+          eventData.refundAmount.toString()
+        );
+        console.log("✅ DCA order cancelled processed by callback");
+      } else {
+        console.log(
+          "⚠️  No DCA order cancelled callback set - order cancelled but not processed"
+        );
+      }
+    } catch (error) {
+      console.error("Error handling DCAOrderCancelled event:", error);
+    }
+  }
+
   // Handle Limit Order
   private async handleLimitOrderCreated(log: Log): Promise<void> {
     try {
@@ -307,6 +464,31 @@ export class EventListener {
       }
     } catch (error) {
       console.error("Error handling Limit Order Created event:", error);
+    }
+  }
+
+  // Handle Limit Order Cancelled event
+  private async handleLimitOrderCancelled(log: Log): Promise<void> {
+    try {
+      const eventData = this.parseLimitOrderCancelledEventData(log);
+      console.log("📋 Limit Order Cancelled:", {
+        orderId: eventData.orderId.toString(),
+        user: eventData.user,
+      });
+
+      if (this.limitOrderCancelledCallback) {
+        await this.limitOrderCancelledCallback(
+          eventData.orderId.toString(),
+          eventData.user
+        );
+        console.log("✅ Limit order cancelled processed by callback");
+      } else {
+        console.log(
+          "⚠️  No Limit order cancelled callback set - order cancelled but not processed"
+        );
+      }
+    } catch (error) {
+      console.error("Error handling Limit Order Cancelled event:", error);
     }
   }
 
@@ -341,6 +523,33 @@ export class EventListener {
     }
   }
 
+  // Handle TWAP Order Cancelled event
+  private async handleTWAPCancelled(log: Log): Promise<void> {
+    try {
+      const eventData = this.parseTWAPCancelledEventData(log);
+      console.log("📋 TWAP Order Cancelled:", {
+        orderId: eventData.orderId.toString(),
+        user: eventData.user,
+        refundAmount: eventData.refundAmount.toString(),
+      });
+
+      if (this.twapOrderCancelledCallback) {
+        await this.twapOrderCancelledCallback(
+          eventData.orderId.toString(),
+          eventData.user,
+          eventData.refundAmount.toString()
+        );
+        console.log("✅ TWAP order cancelled processed by callback");
+      } else {
+        console.log(
+          "⚠️  No TWAP order cancelled callback set - order cancelled but not processed"
+        );
+      }
+    } catch (error) {
+      console.error("Error handling TWAP Order Cancelled event:", error);
+    }
+  }
+
   /**
    * Parse event data from the log
    */
@@ -362,6 +571,24 @@ export class EventListener {
       totalAmount: args.totalAmount,
       installments: args.installments,
       intervalSeconds: args.intervalSeconds,
+    };
+  }
+
+  // Parse DCAOrderCancelled event data
+  private parseDCACancelledEventData(log: Log): DCAOrderCancelledEvent {
+    // Cast log to include args property for event logs
+    const eventLog = log as Log & { args: any };
+
+    if (!eventLog.args) {
+      throw new Error("Event log has no args");
+    }
+
+    const args = eventLog.args;
+
+    return {
+      orderId: args.orderId,
+      user: args.user,
+      refundAmount: args.refundAmount,
     };
   }
 
@@ -389,6 +616,25 @@ export class EventListener {
     };
   }
 
+  // Parse LimitOrderCancelled event data
+  private parseLimitOrderCancelledEventData(
+    log: Log
+  ): LimitOrderCancelledEvent {
+    // Cast log to include args property for event logs
+    const eventLog = log as Log & { args: any };
+
+    if (!eventLog.args) {
+      throw new Error("Event log has no args");
+    }
+
+    const args = eventLog.args;
+
+    return {
+      orderId: args.orderId,
+      user: args.user,
+    };
+  }
+
   /**
    * Parse TWAP event data from the log
    */
@@ -410,6 +656,24 @@ export class EventListener {
       totalAmount: args.totalAmount,
       chunks: args.chunks,
       timeWindow: args.timeWindow,
+    };
+  }
+
+  // Parse TWAPOrderCancelled event data
+  private parseTWAPCancelledEventData(log: Log): TWAPOrderCancelledEvent {
+    // Cast log to include args property for event logs
+    const eventLog = log as Log & { args: any };
+
+    if (!eventLog.args) {
+      throw new Error("Event log has no args");
+    }
+
+    const args = eventLog.args;
+
+    return {
+      orderId: args.orderId,
+      user: args.user,
+      refundAmount: args.refundAmount,
     };
   }
 

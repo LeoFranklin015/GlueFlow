@@ -55,7 +55,14 @@ export default function DCAPage() {
     "pending" | "loading" | "completed" | "error"
   >("pending");
   const [stepMessage, setStepMessage] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("All");
   const { address } = useAccount();
+
+  // Filter orders based on status
+  const filteredOrders = dcaOrders.filter((order) => {
+    if (statusFilter === "All") return true;
+    return order.status === statusFilter.toLowerCase();
+  });
 
   // Fetch DCA orders on component mount
   useEffect(() => {
@@ -327,6 +334,12 @@ export default function DCAPage() {
 
       setStepStatus("completed");
       setStepMessage("Order cancelled successfully!");
+
+      // Refresh orders to show updated status
+      if (address) {
+        const updatedOrders = await fetchUserDCAOrders(address);
+        setDcaOrders(updatedOrders);
+      }
     } catch (error) {
       console.error("Error cancelling order:", error);
       setStepStatus("error");
@@ -803,7 +816,7 @@ export default function DCAPage() {
             {/* Sidebar - 35% width */}
             <div className="w-full " style={{ maxWidth: "35%" }}>
               <div
-                className="bg-white/15 backdrop-blur-sm rounded-2xl border border-white/20 relative overflow-y-scroll max-h-2/3"
+                className="bg-white/15 backdrop-blur-sm rounded-2xl border border-white/20 relative overflow-y-scroll max-h-[85vh]"
                 style={{
                   filter: "url(#glass-effect)",
                 }}
@@ -815,6 +828,42 @@ export default function DCAPage() {
                     Your Strategies
                   </h2>
 
+                  {/* Order Counts */}
+                  <div className="flex gap-4 mb-4 text-xs text-white/60 flex-shrink-0">
+                    <span>All: {dcaOrders.length}</span>
+                    <span>
+                      Active:{" "}
+                      {dcaOrders.filter((o) => o.status === "active").length}
+                    </span>
+                    <span>
+                      Cancelled:{" "}
+                      {dcaOrders.filter((o) => o.status === "cancelled").length}
+                    </span>
+                    <span>
+                      Completed:{" "}
+                      {dcaOrders.filter((o) => o.status === "completed").length}
+                    </span>
+                  </div>
+
+                  {/* Status Filter */}
+                  <div className="flex gap-2 mb-4 flex-shrink-0">
+                    {["All", "Active", "Cancelled", "Completed"].map(
+                      (status) => (
+                        <button
+                          key={status}
+                          onClick={() => setStatusFilter(status)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
+                            statusFilter === status
+                              ? "bg-white/20 text-white border border-white/30"
+                              : "bg-white/5 text-white/60 hover:bg-white/10 hover:text-white/80"
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      )
+                    )}
+                  </div>
+
                   <div className="flex-1 overflow-y-auto">
                     {loading ? (
                       <div className="text-center py-8">
@@ -822,18 +871,22 @@ export default function DCAPage() {
                           Loading strategies...
                         </div>
                       </div>
-                    ) : dcaOrders.length === 0 ? (
+                    ) : filteredOrders.length === 0 ? (
                       <div className="text-center py-8">
                         <div className="text-white/60 text-sm">
-                          No active strategies found
+                          {statusFilter === "All"
+                            ? "No strategies found"
+                            : `No ${statusFilter.toLowerCase()} strategies found`}
                         </div>
                         <div className="text-white/40 text-xs mt-2">
-                          Create your first DCA strategy to get started
+                          {statusFilter === "All"
+                            ? "Create your first DCA strategy to get started"
+                            : `Try changing the filter or create a new strategy`}
                         </div>
                       </div>
                     ) : (
                       <div className="space-y-4 pr-2">
-                        {dcaOrders.map((order) => (
+                        {filteredOrders.map((order) => (
                           <div
                             key={order.orderId}
                             className="bg-white/15 border border-white/20 rounded-xl p-4 space-y-4"
@@ -916,6 +969,25 @@ export default function DCAPage() {
                               </div>
                             </div>
 
+                            {/* Status Badge */}
+                            <div className="flex items-center gap-2">
+                              {order.status === "active" && (
+                                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-500/20 text-green-400 border border-green-500/30">
+                                  Active
+                                </span>
+                              )}
+                              {order.status === "cancelled" && (
+                                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-red-500/20 text-red-400 border border-red-500/30">
+                                  Cancelled
+                                </span>
+                              )}
+                              {order.status === "completed" && (
+                                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-500/20 text-blue-400 border border-blue-500/30">
+                                  Completed
+                                </span>
+                              )}
+                            </div>
+
                             <div className="space-y-2">
                               <Progress
                                 value={
@@ -942,6 +1014,11 @@ export default function DCAPage() {
                                   {formatTimeUntilNextExecution(
                                     order.nextExecutionTime
                                   )}
+                                </p>
+                              )}
+                              {order.status === "cancelled" && (
+                                <p className="text-sm text-red-400/80">
+                                  Order has been cancelled
                                 </p>
                               )}
 
@@ -973,7 +1050,7 @@ export default function DCAPage() {
                             </div>
 
                             <div className="flex gap-2">
-                              {order.status == "active" && (
+                              {order.status === "active" && (
                                 <Button
                                   className="flex-1 bg-transparent border border-white/30 text-white font-normal text-xs transition-all duration-200 hover:bg-white/10 hover:border-white/50 hover:text-red-400"
                                   onClick={() =>
@@ -981,6 +1058,14 @@ export default function DCAPage() {
                                   }
                                 >
                                   Cancel
+                                </Button>
+                              )}
+                              {order.status === "cancelled" && (
+                                <Button
+                                  className="flex-1 bg-transparent border border-red-500/30 text-red-400 font-normal text-xs cursor-not-allowed opacity-50"
+                                  disabled
+                                >
+                                  Cancelled
                                 </Button>
                               )}
                             </div>
