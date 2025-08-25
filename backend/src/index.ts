@@ -98,7 +98,7 @@ app.get("/", (_req: Request, res: Response) => {
       "user-limit-orders": "/api/limit-orders/:userAddress",
       "limit-order": "/api/limit-orders/:orderId",
       "limit-order-stats": "/api/limit-orders/stats",
-      "execute-limit-orders": "/api/limit-orders/execute",
+      "execute-limit-orders": "/api/limit-order/execute",
       "twap-orders": "/api/twap-orders",
       "user-twap-orders": "/api/twap-orders/:userAddress",
       "twap-order": "/api/twap-orders/:orderId",
@@ -583,8 +583,8 @@ app.get(
 );
 
 // Execute limit orders endpoint
-app.post(
-  "/api/limit-orders/execute",
+app.get(
+  "/api/limit-order/execute",
   async (_req: Request, res: Response): Promise<void> => {
     try {
       console.log("🚀 Manual limit order execution requested via API...");

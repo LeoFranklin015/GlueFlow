@@ -55,6 +55,8 @@ export default function LimitOrderPage() {
   const [step1Completed, setStep1Completed] = useState(false);
   const [step2Completed, setStep2Completed] = useState(false);
   const [transactionHash, setTransactionHash] = useState<string>("");
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<LimitOrder | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const { address } = useAccount();
 
@@ -82,6 +84,7 @@ export default function LimitOrderPage() {
         if (address) {
           setLoading(true);
           const orders = await fetchUserLimitOrders(address);
+          console.log("Raw limit orders response:", orders);
           console.log(
             "Fetched limit orders:",
             orders,
@@ -93,7 +96,20 @@ export default function LimitOrderPage() {
             orders?.length
           );
           // Ensure orders is always an array
-          setLimitOrders(Array.isArray(orders) ? orders : []);
+          if (Array.isArray(orders)) {
+            setLimitOrders(orders);
+          } else if (
+            orders &&
+            typeof orders === "object" &&
+            "orders" in orders &&
+            Array.isArray((orders as any).orders)
+          ) {
+            // Handle case where response is { orders: [...] }
+            setLimitOrders((orders as any).orders);
+          } else {
+            console.warn("Unexpected orders format:", orders);
+            setLimitOrders([]);
+          }
         } else {
           setLimitOrders([]);
         }
@@ -392,6 +408,11 @@ export default function LimitOrderPage() {
     }
   };
 
+  const handleOrderClick = (order: LimitOrder) => {
+    setSelectedOrder(order);
+    setShowDetailsModal(true);
+  };
+
   // Helper function to check if order is expired
   const isOrderExpired = (expiryBlock: number) => {
     // This would need to be implemented with current block number from blockchain
@@ -662,7 +683,7 @@ export default function LimitOrderPage() {
                     {/* Limit Price */}
                     <div className="space-y-3">
                       <Label className="text-sm font-light text-white/90">
-                        Limit Price
+                        Limit Price ( in USD )
                       </Label>
                       <Input
                         value={limitPrice}
@@ -839,7 +860,8 @@ export default function LimitOrderPage() {
                           return (
                             <div
                               key={order.orderId}
-                              className="bg-white/15 border border-white/20 rounded-xl p-4 space-y-4"
+                              className="bg-white/15 border border-white/20 rounded-xl p-4 space-y-4 cursor-pointer hover:bg-white/20 transition-all duration-200"
+                              onClick={() => handleOrderClick(order)}
                             >
                               <div className="flex items-center gap-3">
                                 <div>
@@ -1225,6 +1247,300 @@ export default function LimitOrderPage() {
                   </Button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Details Modal */}
+      {showDetailsModal && selectedOrder && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto relative">
+            {/* Close Button */}
+            <button
+              onClick={() => {
+                setShowDetailsModal(false);
+                setSelectedOrder(null);
+              }}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/70 hover:text-white transition-colors"
+            >
+              ✕
+            </button>
+
+            <div className="text-center mb-6">
+              <h3 className="text-2xl font-medium text-white mb-2">
+                Limit Order Details
+              </h3>
+              <p className="text-sm text-white/70">
+                #{Number(selectedOrder.orderId.slice(-6)) + 1} -{" "}
+                {selectedOrder.status}
+              </p>
+            </div>
+
+            {/* Order Overview */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                <h4 className="text-sm font-medium text-white/90 mb-3">
+                  Order Info
+                </h4>
+                <div className="space-y-2 text-xs text-white/70">
+                  <div className="flex justify-between">
+                    <span>Status:</span>
+                    <span
+                      className={`${
+                        selectedOrder.status === "active"
+                          ? "text-green-400"
+                          : selectedOrder.status === "cancelled"
+                          ? "text-red-400"
+                          : selectedOrder.status === "executed"
+                          ? "text-blue-400"
+                          : "text-yellow-400"
+                      }`}
+                    >
+                      {selectedOrder.status.charAt(0).toUpperCase() +
+                        selectedOrder.status.slice(1)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Type:</span>
+                    <span
+                      className={
+                        selectedOrder.isBuy ? "text-green-400" : "text-red-400"
+                      }
+                    >
+                      {selectedOrder.isBuy ? "Buy" : "Sell"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Amount:</span>
+                    <span>
+                      {(() => {
+                        const inputToken = getToken(selectedOrder.inputToken);
+                        if (inputToken !== "Unknown") {
+                          return `${(
+                            Number(selectedOrder.inputAmount) /
+                            10 ** Number(inputToken.decimals)
+                          ).toFixed(4)} ${getTokenSymbol(
+                            selectedOrder.inputToken
+                          )}`;
+                        }
+                        return `${Number(selectedOrder.inputAmount).toFixed(
+                          4
+                        )} ${getTokenSymbol(selectedOrder.inputToken)}`;
+                      })()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Limit Price:</span>
+                    <span>
+                      ${(Number(selectedOrder.limitPrice) / 10 ** 6).toFixed(6)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Created:</span>
+                    <span>
+                      {new Date(selectedOrder.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  {selectedOrder.status === "executed" &&
+                    selectedOrder.executedAt && (
+                      <div className="flex justify-between">
+                        <span>Executed:</span>
+                        <span>
+                          {new Date(selectedOrder.executedAt).toLocaleString()}
+                        </span>
+                      </div>
+                    )}
+                  {selectedOrder.status === "executed" &&
+                    selectedOrder.executedPrice && (
+                      <div className="flex justify-between">
+                        <span>Executed Price:</span>
+                        <span className="text-green-400">
+                          ${Number(selectedOrder.executedPrice).toFixed(6)}
+                        </span>
+                      </div>
+                    )}
+                  {selectedOrder.status === "executed" &&
+                    selectedOrder.outputAmount && (
+                      <div className="flex justify-between">
+                        <span>Output Amount:</span>
+                        <span className="text-green-400">
+                          {(() => {
+                            const outputToken = getToken(
+                              selectedOrder.outputToken
+                            );
+                            if (outputToken !== "Unknown") {
+                              return `${(
+                                Number(selectedOrder.outputAmount) /
+                                10 ** Number(outputToken.decimals)
+                              ).toFixed(6)} ${getTokenSymbol(
+                                selectedOrder.outputToken
+                              )}`;
+                            }
+                            return `${Number(
+                              selectedOrder.outputAmount
+                            ).toFixed(6)} ${getTokenSymbol(
+                              selectedOrder.outputToken
+                            )}`;
+                          })()}
+                        </span>
+                      </div>
+                    )}
+                </div>
+              </div>
+
+              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                <h4 className="text-sm font-medium text-white/90 mb-3">
+                  Token Details
+                </h4>
+                <div className="space-y-2 text-xs text-white/70">
+                  <div className="flex justify-between">
+                    <span>Input Token:</span>
+                    <span>{getTokenSymbol(selectedOrder.inputToken)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Output Token:</span>
+                    <span>{getTokenSymbol(selectedOrder.outputToken)}</span>
+                  </div>
+                  {selectedOrder.expiryBlock && (
+                    <div className="flex justify-between">
+                      <span>Expiry Block:</span>
+                      <span>{selectedOrder.expiryBlock?.toString()}</span>
+                    </div>
+                  )}
+                  {selectedOrder.transactionHash && (
+                    <div className="flex justify-between">
+                      <span>Order Tx:</span>
+                      <span className="text-blue-400">
+                        {selectedOrder.transactionHash.slice(0, 8)}...
+                        {selectedOrder.transactionHash.slice(-6)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Execution Results - Only for executed orders */}
+
+            {/* Transaction Details */}
+            <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+              <h4 className="text-sm font-medium text-white/90 mb-4">
+                Transaction Details
+              </h4>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
+                  <div className="flex items-center gap-3">
+                    <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium bg-blue-500 text-white">
+                      ●
+                    </div>
+                    <div>
+                      <div className="text-sm font-medium text-white">
+                        Order Creation
+                      </div>
+                      <div className="text-xs text-white/60">
+                        {selectedOrder.status === "active"
+                          ? "Active"
+                          : selectedOrder.status === "cancelled"
+                          ? "Cancelled"
+                          : selectedOrder.status === "executed"
+                          ? "Executed"
+                          : "Expired"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedOrder.transactionHash ? (
+                    <div className="text-xs text-white/70">
+                      <span className="text-white/60">Tx: </span>
+                      <a
+                        href={`https://hyperevmscan.io/tx/${selectedOrder.transactionHash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-400 hover:text-blue-300 underline"
+                      >
+                        {selectedOrder.transactionHash.slice(0, 8)}...
+                        {selectedOrder.transactionHash.slice(-6)}
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-white/40">
+                      No transaction hash available
+                    </div>
+                  )}
+                </div>
+
+                {selectedOrder.status === "executed" &&
+                  selectedOrder.executionTransactionHash && (
+                    <div className="flex items-center justify-between p-3 rounded-lg bg-green-500/10 border border-green-500/20">
+                      <div className="flex items-center gap-3">
+                        <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium bg-green-500 text-white">
+                          ✓
+                        </div>
+                        <div>
+                          <div className="text-sm font-medium text-white">
+                            Order Execution
+                          </div>
+                          <div className="text-xs text-white/60">Executed</div>
+                          {selectedOrder.keeper && (
+                            <div className="text-xs text-white/50">
+                              Keeper: {selectedOrder.keeper.slice(0, 8)}...
+                              {selectedOrder.keeper.slice(-6)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-white/70">
+                        <span className="text-white/60">Tx: </span>
+                        <a
+                          href={`https://hyperevmscan.io/tx/${selectedOrder.executionTransactionHash}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-400 hover:text-blue-300 underline"
+                        >
+                          {selectedOrder.executionTransactionHash.slice(0, 8)}
+                          ...
+                          {selectedOrder.executionTransactionHash.slice(-6)}
+                        </a>
+                      </div>
+                    </div>
+                  )}
+
+                {selectedOrder.status === "cancelled" && (
+                  <div className="flex items-center justify-between p-3 rounded-lg bg-red-500/10 border border-red-500/20">
+                    <div className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium bg-red-500 text-white">
+                        ✕
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium text-white">
+                          Order Cancellation
+                        </div>
+                        <div className="text-xs text-white/60">Cancelled</div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-white/70">
+                      <span className="text-white/60">Tx: </span>
+                      <span className="text-white/40">No hash available</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Close Button */}
+            <div className="flex justify-center mt-6">
+              <Button
+                onClick={() => {
+                  setShowDetailsModal(false);
+                  setSelectedOrder(null);
+                }}
+                className="px-8 h-12 bg-white/10 hover:bg-white/20 text-white border border-white/20"
+              >
+                Close
+              </Button>
             </div>
           </div>
         </div>

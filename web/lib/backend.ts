@@ -71,13 +71,20 @@ export interface LimitOrder {
   inputAmount: string;
   limitPrice: string;
   isBuy: boolean;
-  expiryBlock: number;
-  executed: boolean;
   status: "active" | "executed" | "cancelled" | "expired";
   createdAt: string;
   updatedAt: string;
   transactionHash?: string;
   blockNumber?: number;
+  // Optional properties that might not always be present
+  expiryBlock?: number;
+  executed?: boolean;
+  // Additional properties for executed orders
+  executedAt?: string;
+  executedPrice?: string;
+  executionTransactionHash?: string;
+  keeper?: string;
+  outputAmount?: string;
 }
 
 export const fetchUserDCAOrders = async (
