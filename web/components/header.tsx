@@ -9,7 +9,7 @@ export default function Header() {
       <div className="flex items-center">
         <img
           className="translate-x-[-0.5px] text-white"
-          src="/logo.png"
+          src="/Logo.png"
           alt="logo"
           width={100}
           height={100}
