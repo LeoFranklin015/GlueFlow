@@ -53,15 +53,59 @@ Execute large orders over time to minimize market impact and achieve better aver
 
 ## 🏗️ Architecture
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Frontend      │    │   Smart         │    │   Backend       │
-│   (Next.js)     │◄──►│   Contracts     │◄──►│   (Node.js)     │
-│                 │    │                 │    │                 │
-│ • DCA UI        │    │ • DCA.sol       │    │ • Event Listener│
-│ • Limit Orders  │    │ • LimitOrder.sol│    │ • Scheduler     │
-│ • TWAP UI       │    │ • TWAP.sol      │    │ • Execution     │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Contract
+    participant KB as KeeperBot (Backend)
+    participant DB as Database
+    participant GX as GlueX
+
+    %% User creates order
+    U->>C: Create DCA/Limit/TWAP Order
+    C->>C: Emit OrderCreated Event
+    C->>KB: Event Listener captures event
+    KB->>DB: Save order details
+    KB->>KB: Schedule execution jobs
+    KB-->>U: Order confirmed (via blockchain)
+
+    %% Automated execution flow
+    loop Scheduled Execution
+        KB->>KB: Scheduler triggers job
+        KB->>KB: Check order validity
+        KB->>GX: Get Quote from GlueX
+        GX-->>KB: Return quote data
+        alt Quote condition met
+            KB->>C: Execute order
+            C->>C: Process transaction
+            C->>KB: Transaction success
+            KB->>DB: Update execution status
+            KB->>DB: Record transaction hash
+        else Quote condition not met
+            KB->>KB: Reschedule for later
+        end
+    end
+
+    %% User cancels order
+    U->>C: Cancel Order
+    C->>C: Emit OrderCancelled Event
+    C->>KB: Event Listener captures cancellation
+    KB->>KB: Cancel scheduled jobs
+    KB->>DB: Update order status
+    KB-->>U: Order cancelled (via blockchain)
+
+    %% User queries status
+    U->>KB: Query order status
+    KB->>DB: Fetch order data
+    DB-->>KB: Return order details
+    KB-->>U: Return order status & history
+
+    %% Health monitoring
+    loop Continuous Monitoring
+        KB->>C: Check contract state
+        KB->>DB: Verify data consistency
+        KB->>KB: Update health status
+    end
 ```
 
 ---
