@@ -13,7 +13,7 @@ async function main() {
   // Use the newly deployed contract addresses
   const OUTPUT_TOKEN = "0x2222222222222222222222222222222222222222";
   const INPUT_TOKEN = "0x02c6a2fa58cc01a18b8d9e00ea48d65e4df26c70";
-  const twapEngineAddress = "0x03d4Ca9F565Fc1C93770Dfe9f170B67B2Cca3924";
+  const twapEngineAddress = "0xf8B934F4813bD5014fE7B425B4BbC2E0911eff0C";
 
   // Get contract instances
   const HYPE = await ethers.getContractAt("MockERC20", OUTPUT_TOKEN);

@@ -13,7 +13,7 @@ async function main() {
   // Use the newly deployed contract addresses
   const HYPEAddress = "0x2222222222222222222222222222222222222222";
   const WHYPEAddress = "0x5555555555555555555555555555555555555555";
-  const dcaEngineAddress = "0xf04c6341B704872C3712F1dF70dcE55407D88DBA";
+  const dcaEngineAddress = "0x1ce34fF3423609bC211651397cCBaBF693eA028F";
 
   // Get contract instances
   const HYPE = await ethers.getContractAt("MockERC20", HYPEAddress);
@@ -23,7 +23,36 @@ async function main() {
     dcaEngineAddress
   );
 
-  const createTx = await dcaEngine.cancelDCA(3);
+  // Check if order exists and get its details
+  const order = await dcaEngine.orders(0);
+  if (order.user === ethers.ZeroAddress) {
+    console.log("❌ Order 0 doesn't exist");
+    return;
+  }
+
+  console.log("📋 Order details:");
+  console.log("- User:", order.user);
+  console.log("- Input Token:", order.inputToken);
+  console.log("- Output Token:", order.outputToken);
+  console.log("- Total Amount:", order.totalAmount.toString());
+  console.log("- Installments Left:", order.installmentsLeft.toString());
+
+  // Check if you're the owner
+  if (order.user !== deployer.address) {
+    console.log("❌ You're not the owner of this order");
+    console.log("Order owner:", order.user);
+    console.log("Your address:", deployer.address);
+    return;
+  }
+
+  // Check if order is already completed
+  if (order.installmentsLeft === 0n) {
+    console.log("❌ Order is already completed");
+    return;
+  }
+
+  console.log("✅ Order exists and you're the owner. Proceeding to cancel...");
+  const createTx = await dcaEngine.cancelDCA(0);
 
   const createReceipt = await createTx.wait();
   //   if (!createReceipt) {

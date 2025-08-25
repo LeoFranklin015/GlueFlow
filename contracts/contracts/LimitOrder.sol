@@ -110,7 +110,7 @@ contract LimitOrderEngine is ReentrancyGuard, Ownable {
         require(!order.executed, "Order executed");
 
         if (order.inputToken == address(0x2222222222222222222222222222222222222222)) {
-            (bool sent, ) = msg.sender.call{value: order.inputAmount, gas: 2300}("");
+            (bool sent, ) = msg.sender.call{value: order.inputAmount}("");
             require(sent, "Refund failed");
         } else {
             require(IERC20(order.inputToken).transfer(msg.sender, order.inputAmount), "Refund failed");

@@ -14,7 +14,7 @@ async function main() {
   const HYPEAddress = "0x2222222222222222222222222222222222222222";
   const WHYPEAddress = "0x5555555555555555555555555555555555555555";
   const FEUSDAddress = "0x02c6a2fa58cc01a18b8d9e00ea48d65e4df26c70";
-  const dcaEngineAddress = "0xf04c6341B704872C3712F1dF70dcE55407D88DBA";
+  const dcaEngineAddress = "0x1ce34fF3423609bC211651397cCBaBF693eA028F";
 
   // Get contract instances
   const HYPE = await ethers.getContractAt("MockERC20", HYPEAddress);

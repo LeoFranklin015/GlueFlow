@@ -1,4 +1,4 @@
-export const DCA_ADDRESS = "0xf04c6341B704872C3712F1dF70dcE55407D88DBA";
+export const DCA_ADDRESS = "0x1ce34fF3423609bC211651397cCBaBF693eA028F";
 export const DCA_ABI = [
   {
     inputs: [],

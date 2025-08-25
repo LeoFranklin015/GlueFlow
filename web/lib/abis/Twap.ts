@@ -1,4 +1,4 @@
-export const TWAP_ADDRESS = "0x03d4ca9f565fc1c93770dfe9f170b67b2cca3924";
+export const TWAP_ADDRESS = "0xf8B934F4813bD5014fE7B425B4BbC2E0911eff0C";
 export const TWAP_ABI = [
   {
     inputs: [],

@@ -118,8 +118,8 @@ contract DCAEngineMainnet is ReentrancyGuard, Ownable {
         order.totalAmount = 0;
         order.installmentsLeft = 0;
 
-        if (order.inputToken == address(0)) {
-            (bool sent, ) = msg.sender.call{value: refundAmount, gas: 2300}("");
+        if (order.inputToken == address(0x2222222222222222222222222222222222222222)) {
+            (bool sent, ) = msg.sender.call{value: refundAmount}("");
             require(sent, "Refund failed");
         } else {
             require(IERC20(order.inputToken).transfer(msg.sender, refundAmount), "Refund failed");
