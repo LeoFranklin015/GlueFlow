@@ -39,7 +39,7 @@ const hyperevmMainnet = {
 } as const;
 
 const config = getDefaultConfig({
-  appName: "GlowFlow",
+  appName: "GlueFlow",
   projectId: process.env.NEXT_PUBLIC_PROJECT_ID || "",
   chains: [hyperevmMainnet],
   ssr: false, // Disable SSR to prevent hydration issues
