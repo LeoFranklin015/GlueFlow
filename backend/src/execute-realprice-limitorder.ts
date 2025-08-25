@@ -139,6 +139,8 @@ async function executeLimitOrders(dbService?: DatabaseService) {
             routerData.data.result.calldata,
             BigInt(executionPrice),
           ],
+          account: account.address,
+          chain: hyperevmMainnet,
         });
 
         console.log(`✅ Order ${order.orderId} executed successfully!`);
