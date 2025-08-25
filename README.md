@@ -6,7 +6,7 @@ GlueFLow is a revolutionary automation platform that brings institutional-grade 
 
 ### Overview
 
-In the past, automating DeFi strategies with GlueX’s Web2 APIs meant relying on centralized servers, managing private keys, and handling multiple approvals and signings—especially challenging for ongoing automation beyond single transactions. With GlowFlow, that’s a thing of the past. By harnessing GlueX’s highly optimized Router API and Price API, we’ve created permissionless DeFi smart contracts. This decentralized approach eliminates the need for centralized infrastructure, removing manual steps and enabling seamless, trustless automation for strategies like DCA, TWAP, and Limit Orders.
+In the past, automating DeFi strategies with GlueX’s Web2 APIs meant relying on centralized servers, managing private keys, and handling multiple approvals and signings—especially challenging for ongoing automation beyond single transactions. With GlueFlow, that’s a thing of the past. By harnessing GlueX’s highly optimized Router API and Price API, we’ve created permissionless DeFi smart contracts. This decentralized approach eliminates the need for centralized infrastructure, removing manual steps and enabling seamless, trustless automation for strategies like DCA, TWAP, and Limit Orders.
 
 ### ✨ Key Features
 
