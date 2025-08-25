@@ -1,4 +1,4 @@
-export const backendURL = "http://localhost:3001";
+export const backendURL = "https://glueflow.onrender.com";
 
 export interface DCAOrder {
   orderId: string;
