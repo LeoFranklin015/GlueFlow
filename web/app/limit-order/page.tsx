@@ -52,6 +52,9 @@ export default function LimitOrderPage() {
     "pending" | "loading" | "completed" | "error"
   >("pending");
   const [stepMessage, setStepMessage] = useState("");
+  const [step1Completed, setStep1Completed] = useState(false);
+  const [step2Completed, setStep2Completed] = useState(false);
+  const [transactionHash, setTransactionHash] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const { address } = useAccount();
 
@@ -259,7 +262,7 @@ export default function LimitOrderPage() {
           hash: approveTx as `0x${string}`,
         });
 
-        setStepStatus("completed");
+        setStep1Completed(true);
         setStepMessage("Token approved successfully!");
 
         // Small delay to show completion
@@ -298,6 +301,7 @@ export default function LimitOrderPage() {
           value: inputAmountWei,
         });
 
+        setTransactionHash(tx as string);
         setStepMessage("Waiting for order creation confirmation...");
         await client.waitForTransactionReceipt({
           hash: tx as `0x${string}`,
@@ -312,28 +316,43 @@ export default function LimitOrderPage() {
           account: address as `0x${string}`,
         });
 
+        setTransactionHash(tx as string);
         setStepMessage("Waiting for order creation confirmation...");
         await client.waitForTransactionReceipt({
           hash: tx as `0x${string}`,
         });
       }
 
-      setStepStatus("completed");
+      setStep2Completed(true);
       setStepMessage("Limit order created successfully!");
 
-      // Close modal after a delay
-      setTimeout(() => {
+      // Wait 3 seconds before refetching and closing
+      setTimeout(async () => {
+        // Refresh orders to show the newly created order
+        if (address) {
+          const updatedOrders = await fetchUserLimitOrders(address);
+          setLimitOrders(Array.isArray(updatedOrders) ? updatedOrders : []);
+        }
+
+        // Close modal after data is refreshed
         setShowModal(false);
         setCurrentStep(1);
         setStepStatus("pending");
         setStepMessage("");
-      }, 2000);
+        setStep1Completed(false);
+        setStep2Completed(false);
+        setTransactionHash("");
+      }, 3000);
     } catch (error) {
       console.error("Error creating limit order:", error);
       setStepStatus("error");
       setStepMessage(
         `Error: ${error instanceof Error ? error.message : "Unknown error"}`
       );
+      // Reset all step states on error
+      setStep1Completed(false);
+      setStep2Completed(false);
+      setTransactionHash("");
     }
   };
 
@@ -366,6 +385,10 @@ export default function LimitOrderPage() {
       setStepMessage(
         `Error: ${error instanceof Error ? error.message : "Unknown error"}`
       );
+      // Reset all step states on error
+      setStep1Completed(false);
+      setStep2Completed(false);
+      setTransactionHash("");
     }
   };
 
@@ -1039,6 +1062,9 @@ export default function LimitOrderPage() {
                   setCurrentStep(1);
                   setStepStatus("pending");
                   setStepMessage("");
+                  setStep1Completed(false);
+                  setStep2Completed(false);
+                  setTransactionHash("");
                 }
               }}
               disabled={stepStatus === "loading"}
@@ -1066,14 +1092,14 @@ export default function LimitOrderPage() {
                       className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
                         currentStep === 1 && stepStatus === "loading"
                           ? "bg-blue-500 text-white animate-pulse"
-                          : currentStep > 1 || stepStatus === "completed"
+                          : step1Completed
                           ? "bg-green-500 text-white"
                           : "bg-white/20 text-white/60"
                       }`}
                     >
                       {currentStep === 1 && stepStatus === "loading" ? (
                         <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      ) : currentStep > 1 || stepStatus === "completed" ? (
+                      ) : step1Completed ? (
                         "✓"
                       ) : (
                         "1"
@@ -1086,7 +1112,7 @@ export default function LimitOrderPage() {
                       <div className="text-xs text-white/60">
                         {stepStatus === "loading" && currentStep === 1
                           ? stepMessage
-                          : stepStatus === "completed"
+                          : step1Completed
                           ? "Token approved successfully"
                           : "Allow contract to spend your tokens"}
                       </div>
@@ -1102,14 +1128,14 @@ export default function LimitOrderPage() {
                     className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
                       currentStep === 2 && stepStatus === "loading"
                         ? "bg-blue-500 text-white animate-pulse"
-                        : stepStatus === "completed"
+                        : step2Completed
                         ? "bg-green-500 text-white"
                         : "bg-white/20 text-white/60"
                     }`}
                   >
                     {currentStep === 2 && stepStatus === "loading" ? (
                       <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : stepStatus === "completed" ? (
+                    ) : step2Completed ? (
                       "✓"
                     ) : isUsingNativeToken ? (
                       "1"
@@ -1124,7 +1150,7 @@ export default function LimitOrderPage() {
                     <div className="text-xs text-white/60">
                       {stepStatus === "loading" && currentStep === 2
                         ? stepMessage
-                        : stepStatus === "completed"
+                        : step2Completed
                         ? "Order created successfully"
                         : "Setting up your limit order"}
                     </div>
@@ -1142,11 +1168,24 @@ export default function LimitOrderPage() {
               )}
 
               {/* Success State */}
-              {stepStatus === "completed" && (
-                <div className="bg-green-500/20 border border-green-500/30 rounded-lg p-4">
+              {step2Completed && (
+                <div className="bg-green-500/20 border border-green-500/30 rounded-lg p-4 space-y-3">
                   <div className="text-sm text-green-400 font-medium">
                     ✅ {stepMessage}
                   </div>
+                  {transactionHash && (
+                    <div className="text-xs text-white/70">
+                      <span className="text-white/60">Transaction Hash: </span>
+                      <a
+                        href={`https://hyperevmscan.io/tx/${transactionHash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-400 hover:text-blue-300 underline break-all"
+                      >
+                        {transactionHash}
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1159,6 +1198,9 @@ export default function LimitOrderPage() {
                       setCurrentStep(1);
                       setStepStatus("pending");
                       setStepMessage("");
+                      setStep1Completed(false);
+                      setStep2Completed(false);
+                      setTransactionHash("");
                     }}
                     className="flex-1 h-12 bg-red-500 hover:bg-red-600 text-white"
                   >
@@ -1166,13 +1208,16 @@ export default function LimitOrderPage() {
                   </Button>
                 )}
 
-                {stepStatus === "completed" && (
+                {step2Completed && (
                   <Button
                     onClick={() => {
                       setShowModal(false);
                       setCurrentStep(1);
                       setStepStatus("pending");
                       setStepMessage("");
+                      setStep1Completed(false);
+                      setStep2Completed(false);
+                      setTransactionHash("");
                     }}
                     className="flex-1 h-12 bg-green-500 hover:bg-green-600 text-white"
                   >
