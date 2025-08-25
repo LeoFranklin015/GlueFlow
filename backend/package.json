@@ -6,9 +6,9 @@
   "scripts": {
     "build": "tsc",
     "start": "node --max-old-space-size=4096 dist/index.js",
-    "dev": "ts-node --max-old-space-size=4096 src/index.ts",
-    "watch": "ts-node --max-old-space-size=4096 --watch src/index.ts",
-    "execute:limit-orders": "ts-node --max-old-space-size=4096 execute-limit-orders.ts"
+    "dev": "node --max-old-space-size=4096 ./node_modules/.bin/ts-node src/index.ts",
+    "watch": "node --max-old-space-size=4096 ./node_modules/.bin/ts-node --watch src/index.ts",
+    "execute:limit-orders": "node --max-old-space-size=4096 ./node_modules/.bin/ts-node execute-limit-orders.ts"
   },
   "keywords": [
     "dca",

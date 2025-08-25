@@ -147,8 +147,6 @@ export class ExecutionService {
           routerData.data.result.calldata,
         ],
         functionName: "executeDCA",
-        account: keeperWallet.account,
-        chain: hyperevmMainnet,
       });
 
       console.log(`📝 Transaction submitted: ${txhash}`);
@@ -232,9 +230,6 @@ export class ExecutionService {
           routerData.data.result.calldata,
         ],
         functionName: "executeTWAP",
-        account: keeperWallet.account,
-        chain: hyperevmMainnet,
-        // No nonce specified - let wallet handle it automatically
       });
 
       console.log(`📝 Transaction submitted: ${txhash}`);
